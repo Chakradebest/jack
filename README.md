@@ -39,7 +39,7 @@ Jack looks at the screen the way you do. It needs no plugin or special support f
 
 **Linux:** download the `.deb` file and open it with your software centre, or run `sudo apt install ./Jack*.deb`. Jack needs an X11 session, sometimes called Xorg. On Wayland it can only see some windows.
 
-**Mac (Apple chips):** see the release page for whether it is available yet.
+**Mac (Apple chips):** open the `.dmg`, drag Jack to Applications, then allow it under System Settings, Privacy & Security. It installs and opens, but nobody has taken a lesson on a Mac yet.
 
 ## Build it yourself
 
