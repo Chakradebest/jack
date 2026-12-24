@@ -21,8 +21,8 @@ for (const file of files) {
   if (secret.test(text) || personal.some((p) => plain.includes(p))) wrong.push(`${file}: something private`);
   if (bytes.length > LARGEST) wrong.push(`${file}: ${Math.round(bytes.length / 1e6)} MB is too large for the code. AI models are downloaded, not stored here`);
 }
-const email = git("config", "user.email").trim();
-if (!email.endsWith("@users.noreply.github.com") && !process.env.CI) wrong.push("Git would publish your real email address. Run: node scripts/set-up.mjs");
+if (!process.env.CI && !git("config", "--default", "", "user.email").trim().endsWith("@users.noreply.github.com"))
+  wrong.push("Git would publish your real email address. Run: node scripts/set-up.mjs");
 if (wrong.length) {
   console.error(`Not saved:\n  ${wrong.join("\n  ")}`);
   process.exit(1);
