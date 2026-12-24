@@ -4,7 +4,14 @@
 # the bottom of the finished run's page. It publishes nothing by itself.
 name: Installers
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which system
+        type: choice
+        options: [all, windows, mac, linux]
+        default: all
 
 permissions:
   contents: read
@@ -14,10 +21,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { on: windows-2025, name: Jack-windows, files: "src-tauri/target/release/bundle/nsis/*.exe" }
-          - { on: macos-15, name: Jack-mac, files: "src-tauri/target/release/bundle/dmg/*.dmg" }
-          - { on: ubuntu-24.04, name: Jack-linux, files: "src-tauri/target/release/bundle/*/*.[dr][ep][bm]" }
+        include: >-
+          ${{ fromJSON(inputs.only == 'windows' && '[{"on":"windows-2025","name":"Jack-windows"}]'
+          || inputs.only == 'mac' && '[{"on":"macos-15","name":"Jack-mac"}]'
+          || inputs.only == 'linux' && '[{"on":"ubuntu-24.04","name":"Jack-linux"}]'
+          || '[{"on":"windows-2025","name":"Jack-windows"},{"on":"macos-15","name":"Jack-mac"},{"on":"ubuntu-24.04","name":"Jack-linux"}]') }}
     runs-on: ${{ matrix.on }}
     steps:
       - uses: actions/checkout@v7
@@ -36,4 +44,11 @@ jobs:
         working-directory: src-tauri
       - run: npx tauri build
       - uses: actions/upload-artifact@v7
-        with: { name: "${{ matrix.name }}", path: "${{ matrix.files }}", if-no-files-found: error }
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+          if-no-files-found: error

@@ -12,7 +12,8 @@ crate-type = ["rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.13", features = ["tray-icon"] }
+# macos-private-api lets the pointer's window be see-through on a Mac. Other systems ignore it.
+tauri = { version = "2.13", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2.5"
 serde = { version = "1", features = ["derive"] }
