@@ -45,17 +45,6 @@ jobs:
       # GitHub's Macs are sometimes "busy" while packing the file, so it gets a second try.
       - run: npx tauri build || (sleep 20; npx tauri build)
         shell: bash
-      - name: Does it open on a Mac?
-        if: runner.os == 'macOS'
-        run: |
-          src-tauri/target/release/bundle/macos/Jack.app/Contents/MacOS/jack > opened.txt 2>&1 &
-          sleep 20
-          screencapture -x opened.png || true
-          kill -0 $! && echo "Still running after 20 seconds" || { cat opened.txt; exit 1; }
-          cat opened.txt
-      - uses: actions/upload-artifact@v7
-        if: runner.os == 'macOS' && always()
-        with: { name: Mac-opened, path: "opened.*", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -65,3 +54,19 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
           if-no-files-found: error
+      - name: Does it open on a Mac?
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/jack src-tauri/target/release/bundle/dmg/*.dmg
+          cp -R /tmp/jack/Jack.app /Applications/
+          /Applications/Jack.app/Contents/MacOS/jack > opened.txt 2>&1 &
+          jack=$!
+          sleep 20
+          screencapture -x opened.png || true
+          cat opened.txt
+          kill -0 $jack
+          ls /Applications/Jack.app/Contents/Resources/models/engine/*
+          find /Applications/Jack.app -name llama-server -exec {} --version ';'
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS' && always()
+        with: { name: Mac-opened, path: "opened.*", if-no-files-found: ignore }
