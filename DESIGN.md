@@ -13,7 +13,7 @@
 | Icon | By the clock | Always. Grey means the microphone is closed, a blue dot means it is listening |
 | Bar | Just above the taskbar, on the right | Only while asking, answering or teaching |
 | Pointer | Over the app being taught | Only during a lesson |
-| Window | Its own window | Only when opened: conversations and settings |
+| Window | Its own window | Only when opened: conversations, Learn, Memory, Settings and Help |
 
 ## Colour
 

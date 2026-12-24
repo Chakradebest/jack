@@ -25,9 +25,8 @@ pub enum Ending {
 }
 
 /// The personality, followed by everything said so far.
-fn conversation(history: &[Message], name: &str) -> Vec<serde_json::Value> {
-    let system =
-        serde_json::json!({ "role": "system", "content": PERSONALITY.replace("Jack", name) });
+fn conversation(history: &[Message], name: &str, about: &str) -> Vec<serde_json::Value> {
+    let system = serde_json::json!({ "role": "system", "content": format!("{}\n{about}", PERSONALITY.replace("Jack", name)) });
     let said = history.iter().map(|m| match &m.looked_at {
         Some(app) => serde_json::json!({
             "role": m.role, "content": format!("(With a picture of {app}) {}", m.content)

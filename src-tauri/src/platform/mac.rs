@@ -275,3 +275,11 @@ impl Drop for Mouse {
         self.done.store(true, Ordering::SeqCst);
     }
 }
+
+/// Opens the app with this name.
+pub fn open_app(name: &str) -> Option<String> {
+    let done = std::process::Command::new("/usr/bin/open")
+        .args(["-a", name])
+        .status();
+    done.is_ok_and(|s| s.success()).then(|| name.to_string())
+}

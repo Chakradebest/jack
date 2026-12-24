@@ -4,19 +4,22 @@
 
 mod known;
 mod route;
-pub use known::guide_to;
+#[cfg(test)]
+pub use known::knows;
+pub use known::{guide_to, read_own};
 use route::Next;
 pub use route::Route;
 
 use std::time::{Duration, Instant};
 
-use crate::platform::{pointer, Button, Mouse};
+use crate::platform::{self, pointer, Button, Mouse};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, watch};
 
 use crate::grounding::{self, Candidate, Mark, Rect, Step};
+use crate::memory;
 use crate::models::ai::Ai;
 use crate::screen::{self, Shot};
 use crate::settings::Settings;
@@ -158,6 +161,8 @@ pub struct Setup {
     /// What the web said about this goal, and the search that is still running.
     pub notes: String,
     pub looking: Option<tauri::async_runtime::JoinHandle<Option<web::Found>>>,
+    /// What they asked Jack to remember about them.
+    pub about: String,
     /// The line of the guide that comes closest to the goal.
     pub closest: String,
     /// The way to the goal, if Jack already knows it.
@@ -176,7 +181,8 @@ enum After {
     Closed,
 }
 
-pub async fn teach(mut s: Setup) {
+/// Says whether the person reached their goal.
+pub async fn teach(mut s: Setup) -> bool {
     // The model loads while Jack is still reading the screen.
     let ai = s.ai.clone();
     tauri::async_runtime::spawn(async move { ai.warm_up().await });
@@ -190,7 +196,9 @@ pub async fn teach(mut s: Setup) {
         Ok(None) => Lesson::Ended,
         Err(message) => Lesson::Problem { message },
     };
+    let reached = matches!(last, Lesson::Done { .. });
     tell(&s.app, last);
+    reached
 }
 
 fn tell(app: &AppHandle, news: Lesson) {
@@ -261,6 +269,32 @@ enum Kind {
 
 /// Decides what the person wants, looks it up if needed, then teaches or answers.
 async fn respond(s: &mut Setup) -> Result<Option<Lesson>, String> {
+    if let Some(what) = memory::asked_to_remember(&s.goal) {
+        memory::remember(&s.app.state::<crate::Jack>(), what)?;
+        let _ = s.app.emit("memory", ());
+        return Ok(Some(Lesson::Answer {
+            say: "I’ll remember that. You can change or delete it under Memory.".into(),
+            sources: vec![],
+            next: vec![],
+            feeling: Feeling::Cheerful,
+        }));
+    }
+    if let Some(name) = app_to_open(&s.goal) {
+        let name = name.to_string();
+        if let Some(name) = blocking(move || platform::open_app(&name)).await? {
+            let _ = s
+                .app
+                .state::<crate::Jack>()
+                .store
+                .log(&format!("Opened {name}"), "You");
+            return Ok(Some(Lesson::Answer {
+                say: format!("Opening {name}."),
+                sources: vec![],
+                next: vec![],
+                feeling: Feeling::Cheerful,
+            }));
+        }
+    }
     tell(&s.app, Lesson::Thinking { searching: false });
     // Search while thinking, so it costs no extra time. Only when an app is open, because
     // then it is most likely a task.
@@ -403,6 +437,19 @@ async fn known_way(s: &mut Setup) -> Option<Route> {
     let (name, way) = ways.iter().find(|(name, _)| *name == task)?;
     s.closest = format!("{name}: {way}");
     Route::from_guide(way, guide).filter(|_| same)
+}
+
+/// "Open Blender" gives "Blender". Whether there is such an app is found out later.
+fn app_to_open(goal: &str) -> Option<&str> {
+    let goal = goal.trim().trim_end_matches(['.', '!', '?']);
+    let goal = goal.strip_suffix(" for me").unwrap_or(goal);
+    let starts = ["open ", "launch ", "start "];
+    let start = starts.iter().find(|s| {
+        goal.get(..s.len())
+            .is_some_and(|h| h.eq_ignore_ascii_case(s))
+    })?;
+    let name = goal[start.len()..].trim();
+    (!name.is_empty() && name.split_whitespace().count() <= 4).then_some(name)
 }
 
 /// Plain requests to do something, which need no thinking about what was meant.
@@ -583,7 +630,7 @@ fn first_prompt(s: &Setup) -> String {
         "You can't see their screen.".into()
     };
     format!(
-        "You are {name}, a friendly assistant on someone's PC. {place}\n\
+        "You are {name}, a friendly assistant on someone's PC. {place}\n{about}\
          They said (it may contain small speech recognition mistakes): \"{}\"\n\n\
          Fill in, in this order:\n\
          - meaning: what they most likely want, in your own words.\n\
@@ -591,7 +638,7 @@ fn first_prompt(s: &Setup) -> String {
          because then you will show them step by step. You can't click or change anything yourself, so never say that you will: that is always \"teach\". \"answer\" if it is a question that a \
          sentence or two settles, such as what something is, or a greeting. \"unclear\" only if \
          the words make no sense at all.\n\
-         - sure: for an answer, true only if you know it for certain or it is plainly visible. \
+         - sure: for an answer, true only if you know it for certain, it is plainly visible, or they asked you to remember it. \
          False for anything recent, anything with exact figures, or anything you half remember.\n\
          - query: a short web search that would settle it.\n\
          - reply: for an answer, reply directly in at most 35 plain words, sounding human. Stay on \
@@ -604,6 +651,7 @@ fn first_prompt(s: &Setup) -> String {
         s.goal,
         manner = s.manner,
         name = s.called,
+        about = s.about,
     )
 }
 
@@ -1090,6 +1138,20 @@ mod tests {
             let at = |key: &str| shape.rfind(&format!("\"{key}\":")).unwrap();
             assert!(at(thinking) < at(deciding), "{shape}");
         }
+    }
+
+    #[test]
+    fn hears_which_app_to_open() {
+        assert_eq!(app_to_open("Open Blender."), Some("Blender"));
+        assert_eq!(
+            app_to_open("launch davinci resolve for me"),
+            Some("davinci resolve")
+        );
+        assert_eq!(app_to_open("how do I open a file"), None);
+        assert_eq!(
+            app_to_open("open the file I was working on yesterday"),
+            None
+        );
     }
 
     #[test]

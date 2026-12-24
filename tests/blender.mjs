@@ -21,6 +21,8 @@ const GOALS = [
   ["put a cone in the scene", "'Cone' in D.objects"],
   ["select everything", "all(o.select_get() for o in O)"],
   ["add a plane for the floor", "'Plane' in D.objects"],
+  // From the Learn page: it must also be ticked off afterwards.
+  ["Delete something", "'Cube' not in D.objects", "blender"],
 ];
 const [from = 1, many = GOALS.length] = process.argv.slice(2).map(Number);
 process.argv.length = 2;
@@ -46,13 +48,14 @@ try {
     await bar.run(`(()=>{window.news=[];const t=window.__TAURI_INTERNALS__;
       return t.invoke('plugin:event|listen',{event:'lesson',target:{kind:'Any'},handler:t.transformCallback(e=>news.push({...e.payload,at:performance.now()}))}).then(()=>true)})()`);
     const times = [];
-    for (const [goal, reached] of GOALS.slice(from - 1, from - 1 + many)) {
+    for (const [goal, reached, course] of GOALS.slice(from - 1, from - 1 + many)) {
       await ask("reset");
       await sleep(700);
       await bar.run(`news.length=0`);
       const began = await bar.run(`performance.now()`);
       const trail = [];
-      await bar.invoke("ask_jack", { window: target.id, goal });
+      const started = await bar.invoke(...(course ? ["start_lesson", { course, lesson: goal }] : ["ask_jack", { window: target.id, goal }]));
+      if (started.error) trail.push(started.error);
       let ok = false, last = began, seen = 0;
       while (trail.length < 9 && !ok) {
         let now;
@@ -76,6 +79,13 @@ try {
       }
       ok ||= (await ask("is " + reached)) === "IS True";
       check(`"${goal}"`, ok, "\n        " + trail.join("  →  "));
+      if (course) {
+        await bar.until(`news.some(n=>n.kind==="check")`, 8000);
+        await bar.invoke("tell_lesson", { nudge: "next" }); // "Is that what you wanted?" Yes.
+        await sleep(600);
+        const all = (await bar.invoke("courses")).ok;
+        check("the lesson is ticked off", all.find((c) => c.id === course).done.includes(goal));
+      }
       await bar.invoke("stop_everything");
       await sleep(400);
     }

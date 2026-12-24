@@ -1,0 +1,26 @@
+[
+  { "id": "blender", "name": "Blender", "app": "Blender", "parts": [
+    ["Beginner", ["Add a new shape (ball, box, cone, floor, monkey)", "Move up or down", "Move sideways", "Rotate or turn", "Make bigger or smaller", "Copy or duplicate", "Delete something", "Colour", "Save"]],
+    ["Intermediate", ["Edit the shape", "Give the selected object more detail", "Round the edges", "Pull a face out", "Smooth look, same shape", "Add sunlight", "See what the camera sees", "Render a picture"]],
+    ["Advanced", ["Add a cut around the shape", "Mirror it", "Repeat it in a row", "Cut one shape out of another", "Animate a movement", "Render an animation"]] ] },
+  { "id": "resolve", "name": "DaVinci Resolve", "app": "Resolve", "parts": [
+    ["Beginner", ["Import footage", "Cut a clip", "Delete a clip", "Add a title", "Change the words of a title", "Export the video"]],
+    ["Intermediate", ["Add a transition", "Fade in or out", "Change the speed", "Change the volume", "Zoom, crop, move or rotate a clip"]],
+    ["Advanced", ["Steady shaky footage", "Change the colours", "Add an effect", "Green screen"]] ] },
+  { "id": "photoshop", "name": "Photoshop", "app": "Photoshop", "parts": [
+    ["Beginner", ["Crop", "Resize the whole picture", "New layer", "Add text", "Export a picture"]],
+    ["Intermediate", ["Select the person or thing", "Create a mask", "Remove the background", "Brightness", "Change a colour", "Blur"]],
+    ["Advanced", ["Clean the edges of a selection", "Remove an object", "Shadow, outline or glow", "Black and white", "Save with layers"]] ] },
+  { "id": "aftereffects", "name": "After Effects", "app": "After Effects", "parts": [
+    ["Beginner", ["New composition", "Import", "Add text", "Add a background", "Animate position, size, rotation or see-through"]],
+    ["Intermediate", ["Smooth movement", "Add a shape", "Ready-made text animation", "Blur", "Glow", "Export"]],
+    ["Advanced", ["Group layers", "Track something", "Track the camera", "Green screen"]] ] },
+  { "id": "premiere", "name": "Premiere Pro", "app": "Premiere", "parts": [
+    ["Beginner", ["Import", "Cut a clip", "Delete and close the gap", "Add text", "Export the video"]],
+    ["Intermediate", ["Add a transition", "Change the speed", "Change the volume", "Zoom, position or see-through", "Captions"]],
+    ["Advanced", ["Change the colours", "Steady shaky footage", "Add an effect", "Green screen"]] ] },
+  { "id": "godot", "name": "Godot", "app": "Godot", "parts": [
+    ["Beginner", ["Add a node", "Picture on a sprite", "Add a script", "Run only this scene"]],
+    ["Intermediate", ["Names for keys and buttons", "React to a click or a hit", "Reuse a scene", "Run the game"]],
+    ["Advanced", ["Export the game"]] ] }
+]

@@ -4,6 +4,8 @@ mod bar;
 mod ears;
 mod grounding;
 mod guide;
+mod learning;
+mod memory;
 mod models;
 mod permissions;
 mod platform;
@@ -272,7 +274,8 @@ async fn send_message(
         .add_message(id, "user", message, looked_at)
         .map_err(text)?;
     let options = read_settings(&jack.store)?;
-    let ai = Ai::new(jack.engine.clone(), &options);
+    let ai =
+        Ai::new(jack.engine.clone(), &options).map(|ai| ai.knowing(memory::for_the_model(&jack)));
     let online = ai.as_ref().is_ok_and(Ai::is_online);
     let waking = !online && !jack.engine.is_ready();
     events
@@ -366,6 +369,18 @@ fn answer_request(jack: State<'_, Jack>, id: u64, allow: bool) -> Reply<()> {
             jack.store
                 .log("Cleared the activity log", "You")
                 .map_err(text)
+        }
+        Action::Forget { id, .. } => {
+            jack.store.forget(Some(id)).map_err(text)?;
+            jack.store.log("Forgot something", "You").map_err(text)
+        }
+        Action::ForgetEverything => {
+            jack.store.forget(None).map_err(text)?;
+            jack.store.log("Forgot everything", "You").map_err(text)
+        }
+        Action::DeleteCourse { id, .. } => {
+            jack.store.delete_course(&id).map_err(text)?;
+            jack.store.log("Deleted a course", "You").map_err(text)
         }
     }
 }
@@ -523,6 +538,48 @@ fn current_app(jack: State<'_, Jack>) -> Reply<Option<WindowInfo>> {
 /// lesson ends. Without an app that Jack may look at, it can still answer questions.
 #[tauri::command]
 fn ask_jack(app: AppHandle, jack: State<'_, Jack>, window: Option<i64>, goal: String) -> Reply<()> {
+    begin(app, &jack, window, goal, None)
+}
+
+/// Where the person can put guides to more apps.
+fn own_guides(app: &AppHandle) -> Option<std::path::PathBuf> {
+    match std::env::var_os("JACK_TEST_DATA") {
+        Some(test) => Some(std::path::PathBuf::from(test).join("guides")),
+        None => Some(app.path().app_local_data_dir().ok()?.join("guides")),
+    }
+}
+
+/// Shows that folder, with a page that explains how to write one.
+#[tauri::command]
+fn open_guides(app: AppHandle) -> Reply<()> {
+    let folder = own_guides(&app).ok_or("There is no folder for guides.")?;
+    std::fs::create_dir_all(&folder).map_err(text)?;
+    let example = folder.join("How to add an app.md");
+    if !example.exists() {
+        std::fs::write(&example, include_str!("../guides/how-to-add-an-app.md")).map_err(text)?;
+    }
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "/usr/bin/open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(&folder)
+        .spawn()
+        .map_err(text)?;
+    Ok(())
+}
+
+/// Answers or teaches. `lesson` is the course and lesson to tick off once the goal is reached.
+fn begin(
+    app: AppHandle,
+    jack: &Jack,
+    window: Option<i64>,
+    goal: String,
+    lesson: Option<(String, String)>,
+) -> Reply<()> {
     let goal = goal.trim().to_string();
     if goal.is_empty() || goal.len() > 500 {
         return Err("Ask in a sentence or two.".into());
@@ -546,6 +603,9 @@ fn ask_jack(app: AppHandle, jack: State<'_, Jack>, window: Option<i64>, goal: St
     jack.store
         .log(&format!("{what}{how}"), "You")
         .map_err(text)?;
+    if let Some(folder) = own_guides(&app) {
+        guide::read_own(&folder);
+    }
     let (send, nudges) = mpsc::unbounded_channel();
     // Replacing the sender ends a lesson that was still running.
     *jack.lesson.lock().unwrap() = Some(send);
@@ -564,6 +624,7 @@ fn ask_jack(app: AppHandle, jack: State<'_, Jack>, window: Option<i64>, goal: St
         notes: String::new(),
         looking: None,
         closest: String::new(),
+        about: memory::for_the_model(jack),
         route: guide::Route::default(),
         stop: jack.stop.subscribe(),
         nudges,
@@ -572,7 +633,14 @@ fn ask_jack(app: AppHandle, jack: State<'_, Jack>, window: Option<i64>, goal: St
     let _ = app.emit("seeing", info.map(|i| i.app));
     tauri::async_runtime::spawn(async move {
         let ai = setup.ai.clone();
-        guide::teach(setup).await;
+        let reached = guide::teach(setup).await;
+        if let Some((course, lesson)) = lesson.filter(|_| reached) {
+            let _ = app
+                .state::<Jack>()
+                .store
+                .set_learned(&course, &lesson, true);
+            let _ = app.emit("learned", ());
+        }
         let _ = app.emit("seeing", None::<String>);
         rest_soon(&app, ai);
         tokio::time::sleep(Duration::from_millis(400)).await;
@@ -943,7 +1011,17 @@ pub fn run() {
             shape_bar,
             windows_to_look_at,
             look_at,
-            forget_picture
+            forget_picture,
+            open_guides,
+            memory::memories,
+            memory::add_memory,
+            memory::change_memory,
+            memory::request_forget,
+            learning::courses,
+            learning::set_learned,
+            learning::start_lesson,
+            learning::make_course,
+            learning::request_delete_course
         ])
         .run(tauri::generate_context!())
         .expect("Jack could not start");

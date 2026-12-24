@@ -23,6 +23,7 @@ pub struct Ai {
     online: Option<Service>,
     keep_ready: bool,
     name: String,
+    about: String,
 }
 
 /// Anything that speaks the common "OpenAI" format: the engine on this computer, Google,
@@ -77,7 +78,13 @@ impl Ai {
             online,
             keep_ready,
             name: settings.get("name").into(),
+            about: String::new(),
         })
+    }
+
+    /// Tells it what the person asked Jack to remember, for conversations.
+    pub fn knowing(self, about: String) -> Self {
+        Self { about, ..self }
     }
 
     /// Call as soon as a question is likely. Always follow with `rest`, asked or not.
@@ -159,7 +166,7 @@ impl Ai {
         mut stop: watch::Receiver<u64>,
         mut on_text: impl FnMut(&str) + Send,
     ) -> Result<Ending, String> {
-        let mut messages = conversation(history, &self.name);
+        let mut messages = conversation(history, &self.name, &self.about);
         // The picture belongs to the newest message only.
         if let (Some(p), Some(last)) = (&picture, messages.last_mut()) {
             last["content"] =

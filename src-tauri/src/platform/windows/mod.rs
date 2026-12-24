@@ -1,5 +1,6 @@
 //! Jack on Windows.
 
+mod apps;
 mod helper;
 mod icons;
 mod mouse;
@@ -9,6 +10,7 @@ mod secrets;
 mod sound;
 mod typing;
 
+pub use apps::open_app;
 pub use helper::*;
 pub use mouse::Mouse;
 pub use reading::*;

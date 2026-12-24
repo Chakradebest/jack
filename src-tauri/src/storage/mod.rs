@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS activity (
     at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     what TEXT NOT NULL,
     approved_by TEXT NOT NULL
-);";
+);
+CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY AUTOINCREMENT, course TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS learned (course TEXT NOT NULL, lesson TEXT NOT NULL, PRIMARY KEY (course, lesson));";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Conversation {
@@ -48,6 +51,12 @@ pub struct Activity {
     pub at: String,
     pub what: String,
     pub approved_by: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Memory {
+    pub id: i64,
+    pub what: String,
 }
 
 pub struct Store(Mutex<Connection>);
@@ -185,6 +194,89 @@ impl Store {
     pub fn clear_activity(&self) -> Result<usize> {
         self.db().execute("DELETE FROM activity", [])
     }
+
+    pub fn memories(&self) -> Result<Vec<Memory>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT id, what FROM memories ORDER BY id")?;
+        let rows = q.query_map([], |r| {
+            Ok(Memory {
+                id: r.get(0)?,
+                what: r.get(1)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn add_memory(&self, what: &str) -> Result<()> {
+        self.db()
+            .execute("INSERT INTO memories (what) VALUES (?1)", [what])?;
+        Ok(())
+    }
+
+    pub fn change_memory(&self, id: i64, what: &str) -> Result<()> {
+        self.db().execute(
+            "UPDATE memories SET what = ?2 WHERE id = ?1",
+            params![id, what],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets one thing, or everything.
+    pub fn forget(&self, id: Option<i64>) -> Result<usize> {
+        self.db()
+            .execute("DELETE FROM memories WHERE ?1 IS NULL OR id = ?1", [id])
+    }
+
+    /// The person's own courses, newest first, each as JSON.
+    pub fn courses(&self) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT course FROM courses ORDER BY id DESC")?;
+        let rows = q.query_map([], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    /// A number no course has ever had, so old progress never shows up in a new one.
+    pub fn next_course(&self) -> Result<i64> {
+        self.db().query_row(
+            "SELECT 1 + COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'courses'), 0)",
+            [],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn add_course(&self, course: &str) -> Result<()> {
+        self.db()
+            .execute("INSERT INTO courses (course) VALUES (?1)", [course])?;
+        Ok(())
+    }
+
+    /// Deletes a course together with its progress.
+    pub fn delete_course(&self, id: &str) -> Result<()> {
+        let db = self.db();
+        db.execute(
+            "DELETE FROM courses WHERE json_extract(course, '$.id') = ?1",
+            [id],
+        )?;
+        db.execute("DELETE FROM learned WHERE course = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn learned(&self, course: &str) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT lesson FROM learned WHERE course = ?1")?;
+        let rows = q.query_map([course], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    pub fn set_learned(&self, course: &str, lesson: &str, done: bool) -> Result<()> {
+        let sql = if done {
+            "INSERT OR IGNORE INTO learned (course, lesson) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM learned WHERE course = ?1 AND lesson = ?2"
+        };
+        self.db().execute(sql, [course, lesson])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -193,6 +285,35 @@ mod tests {
 
     fn store() -> Store {
         Store::prepare(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn forgets_one_thing_or_everything() {
+        let s = store();
+        for what in ["a", "b", "c"] {
+            s.add_memory(what).unwrap();
+        }
+        let left =
+            || -> Vec<String> { s.memories().unwrap().into_iter().map(|m| m.what).collect() };
+        s.change_memory(1, "A").unwrap();
+        s.forget(Some(2)).unwrap();
+        assert_eq!(left(), ["A", "c"]);
+        s.forget(None).unwrap();
+        assert!(left().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_course_takes_its_progress_along() {
+        let s = store();
+        assert_eq!(s.next_course().unwrap(), 1);
+        s.add_course(r#"{"id":"own-1"}"#).unwrap();
+        s.set_learned("own-1", "Count", true).unwrap();
+        s.set_learned("blender", "Save", true).unwrap();
+        s.set_learned("blender", "Save", true).unwrap();
+        s.delete_course("own-1").unwrap();
+        assert!(s.courses().unwrap().is_empty() && s.learned("own-1").unwrap().is_empty());
+        assert_eq!(s.learned("blender").unwrap(), ["Save"]);
+        assert_eq!(s.next_course().unwrap(), 2);
     }
 
     #[test]

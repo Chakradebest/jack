@@ -554,3 +554,8 @@ mod tests {
         );
     }
 }
+
+/// Not on Linux yet.
+pub fn open_app(_: &str) -> Option<String> {
+    None
+}

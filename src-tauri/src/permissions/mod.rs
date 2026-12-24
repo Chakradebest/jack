@@ -11,6 +11,9 @@ use std::sync::Mutex;
 pub enum Action {
     DeleteConversation { id: i64, title: String },
     ClearActivityLog,
+    Forget { id: i64, what: String },
+    ForgetEverything,
+    DeleteCourse { id: String, name: String },
 }
 
 impl Action {
@@ -21,6 +24,11 @@ impl Action {
                 format!("Permanently delete the conversation “{title}”")
             }
             Action::ClearActivityLog => "Permanently clear the activity log".into(),
+            Action::Forget { what, .. } => format!("Forget “{what}”"),
+            Action::ForgetEverything => "Forget everything you asked me to remember".into(),
+            Action::DeleteCourse { name, .. } => {
+                format!("Permanently delete your course “{name}” and its progress")
+            }
         }
     }
 }

@@ -37,7 +37,7 @@
   :root[data-solid] header { background: var(--color-raised); }
   header ~ * { background-color: var(--color-ground); }
   header ~ :is([role="alert"], [popover], dialog) { background-color: var(--color-raised); }
-  h1, h2 { font-size: 0.875rem; font-weight: 600; }
+  h1, h2, h3 { font-size: 0.875rem; font-weight: 600; }
   svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; }
   ::selection { background: var(--color-action); color: var(--color-ground); }
   ::placeholder { color: var(--color-soft); opacity: 1; }
@@ -80,6 +80,10 @@
     font-size: 1rem; line-height: 1.5; field-sizing: content; user-select: text;
   }
   .field { width: 100%; height: 32px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-raised); user-select: text; }
+
+  /* Looks like plain text until it is touched. */
+  .quiet { height: 32px; padding: 0 8px; margin-left: -8px; border-radius: 6px; background: transparent; user-select: text; }
+  .quiet:hover, .quiet:focus { background: var(--color-raised); }
 
   .floating {
     inset: 44px auto auto 12px; margin: 0; padding: 8px; border: 1px solid var(--color-line);

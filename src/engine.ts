@@ -10,6 +10,9 @@ export type KeyName = "ai" | "voice" | "google";
 /** Every choice, by name. Yes and no are the words "true" and "false". */
 export type Settings = Record<string, string>;
 export const on = (settings: Settings | undefined, name: string) => settings?.[name] === "true";
+export type Memory = { id: number; what: string };
+/** `parts` are named groups of lessons. Without an `app`, it is taught in a chat. */
+export type Course = { id: string; name: string; app: string | null; parts: [string, string[]][]; done: string[] };
 export type ApprovalRequest = { id: number; description: string };
 export type Status = {
   problem: string | null;
@@ -64,6 +67,16 @@ export const engine = {
     invoke<ApprovalRequest>("request_delete", { conversation }),
   requestClearActivity: () => invoke<ApprovalRequest>("request_clear_activity"),
   answerRequest: (id: number, allow: boolean) => invoke<void>("answer_request", { id, allow }),
+  openGuides: () => invoke<void>("open_guides"),
+  memories: () => invoke<Memory[]>("memories"),
+  addMemory: (what: string) => invoke<void>("add_memory", { what }),
+  changeMemory: (id: number, what: string) => invoke<void>("change_memory", { id, what }),
+  requestForget: (id: number | null) => invoke<ApprovalRequest>("request_forget", { id }),
+  courses: () => invoke<Course[]>("courses"),
+  makeCourse: (subject: string) => invoke<string>("make_course", { subject }),
+  startLesson: (course: string, lesson: string) => invoke<void>("start_lesson", { course, lesson }),
+  setLearned: (course: string, lesson: string, done: boolean) => invoke<void>("set_learned", { course, lesson, done }),
+  requestDeleteCourse: (course: string) => invoke<ApprovalRequest>("request_delete_course", { course }),
   windows: () => invoke<WindowInfo[]>("windows_to_look_at"),
   lookAt: (window: number) => invoke<Preview>("look_at", { window }),
   forgetPicture: () => invoke<void>("forget_picture"),

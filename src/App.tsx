@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { CircleHelp, Cpu, Eye, EyeOff, History, Mic, MicOff, Plus, Settings2, Square, Trash2 } from "lucide-react";
+import { Bookmark, CircleHelp, Cpu, Eye, EyeOff, GraduationCap, History, Mic, MicOff, Plus, Settings2, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, emptyChat, receive, type Chat } from "./chat";
 import { Conversation } from "./Conversation";
@@ -11,17 +11,23 @@ import {
   type Status,
 } from "./engine";
 import { HelpPage } from "./HelpPage";
+import { LearnPage } from "./LearnPage";
 import { LookPane } from "./LookPane";
+import { MemoryPage } from "./MemoryPage";
 import { SettingsPage } from "./SettingsPage";
 import { SetupPage } from "./SetupPage";
 import { wearTheme } from "./themes";
+
+type Page = "chat" | "learn" | "memory" | "settings" | "help";
+const PAGES = [["learn", "Learn", GraduationCap], ["memory", "Memory", Bookmark], ["settings", "Settings", Settings2], ["help", "Help", CircleHelp]] as const;
 
 export default function App() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [chat, setChat] = useState<Chat>(emptyChat);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [page, setPage] = useState<"chat" | "settings" | "help">("chat");
+  const [page, setPage] = useState<Page>("chat");
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
+  const [changed, setChanged] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const history = useRef<HTMLDivElement>(null);
   const busy = chat.phase !== "idle";
@@ -63,11 +69,11 @@ export default function App() {
     };
   }, [refresh]);
 
-  async function send(text: string) {
-    setChat((c) => ask(c, text, preview?.app ?? null));
+  async function send(text: string, from = chat) {
+    setChat(ask(from, text, preview?.app ?? null));
     setPreview(null);
     try {
-      await engine.send(chat.conversation, text, (e) => setChat((c) => receive(c, e)));
+      await engine.send(from.conversation, text, (e) => setChat((c) => receive(c, e)));
     } catch (e) {
       setChat((c) => receive(c, { kind: "failed", message: String(e) }));
     }
@@ -84,6 +90,7 @@ export default function App() {
     if (!request) return;
     setRequest(null);
     await attempt(engine.answerRequest(request.id, allow));
+    setChanged((n) => n + 1);
     const saved = await engine.conversations();
     if (chat.conversation && !saved.some((c) => c.id === chat.conversation)) setChat(emptyChat);
     void refresh();
@@ -101,7 +108,7 @@ export default function App() {
           <Plus />
         </button>
         <h1 className="min-w-0 flex-1 truncate pl-1">
-          {page === "settings" ? "Settings" : page === "help" ? "Help" : data?.status.problem ? "Welcome" : (title ?? "New conversation")}
+          {page !== "chat" ? PAGES.find(([id]) => id === page)![1] : data?.status.problem ? "Welcome" : (title ?? "New conversation")}
         </h1>
         <Senses chat={chat} status={data?.status} online={data?.settings.ai === "online"} seeing={preview?.app} />
         <button
@@ -111,21 +118,16 @@ export default function App() {
         >
           <Square /> Stop
         </button>
-        <button
-          className="icon"
-          aria-label="Settings"
-          title="Settings"
-          aria-pressed={page === "settings"}
-          onClick={() => {
-            setPage(page === "settings" ? "chat" : "settings");
-            void refresh();
-          }}
-        >
-          <Settings2 />
-        </button>
-        <button className="icon" aria-label="Help" title="Help" aria-pressed={page === "help"} onClick={() => setPage(page === "help" ? "chat" : "help")}>
-          <CircleHelp />
-        </button>
+        {PAGES.map(([id, name, Icon]) => (
+          <button key={id} className="icon" aria-label={name} title={name} aria-pressed={page === id}
+            onClick={() => {
+              setPage(page === id ? "chat" : id);
+              void refresh();
+            }}
+          >
+            <Icon />
+          </button>
+        ))}
       </header>
 
       <div id="history" popover="auto" ref={history} className="floating w-80">
@@ -175,6 +177,14 @@ export default function App() {
 
       {page === "chat" && data && data.settings.ai === "local" && (data.status.installing || data.status.problem) ? (
         <SetupPage installing={data.status.installing} onDone={() => void refresh()} />
+      ) : page === "learn" ? (
+        <LearnPage busy={busy} attempt={attempt} onAsk={setRequest} changed={changed}
+          onTeach={(text) => {
+            setPage("chat");
+            void send(text, emptyChat);
+          }} />
+      ) : page === "memory" ? (
+        <MemoryPage online={data?.settings.ai === "online"} attempt={attempt} onAsk={setRequest} changed={changed} />
       ) : page === "help" ? (
         <HelpPage />
       ) : page === "settings" && data ? (

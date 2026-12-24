@@ -7,6 +7,8 @@ const KEYS = [
 ];
 const QUESTIONS = [
   ["How do I learn an app?", "Click the app first, then say “Hey Jack, show me how to add a title”. Jack’s pointer shows you what to click. You click it, and Jack shows the next step."],
+  ["Can Jack teach me from the beginning?", "Yes. Open Learn at the top. There are courses for Blender, Resolve, Photoshop, After Effects, Premiere and Godot, and Jack can make one about any other subject."],
+  ["Can Jack remember things about me?", "Say “Hey Jack, remember that…”. Everything it remembers is listed under Memory, where you can change or delete it."],
   ["How do I close Jack?", "Click the X on the bar, or click Jack’s icon by the clock again. To close Jack completely, right-click that icon and choose Quit Jack."],
   ["I can’t find Jack’s icon", "On Windows it may hide under the ^ arrow by the clock. Drag it out once and it stays. On a Mac and on Linux it is at the top of the screen."],
   ["Jack doesn’t hear me", "A grey icon means the microphone is off. Turn it on in Settings, and check in your system’s privacy settings that Jack may use the microphone."],

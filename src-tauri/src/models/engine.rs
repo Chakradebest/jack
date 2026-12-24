@@ -196,6 +196,9 @@ impl Engine {
             "--fit",
             "on",
         ]);
+        // Copies of its memory, for going back in long chats. Jack never does, and now and then
+        // the engine froze right after making one.
+        command.args(["--ctx-checkpoints", "0"]);
         // Much quicker to start than the normal way of reading the file.
         command.args(["--load-mode", "dio", "--no-warmup", "--no-webui"]);
         if let Some(card) = card {
@@ -205,6 +208,9 @@ impl Engine {
         command.env("LLAMA_API_KEY", &key);
         #[cfg(debug_assertions)]
         if let Some(log) = std::env::var_os("JACK_ENGINE_LOG") {
+            // A new name for each start, so a restart does not erase what went wrong.
+            let mut log = log;
+            log.push(format!(".{port}.txt"));
             command.arg("--log-file").arg(log);
         }
         let mut child = command
