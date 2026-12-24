@@ -35,7 +35,7 @@ This repository is the one source. A PC holds only a small copy of it (a few MB)
 4. **Save:** `git add -A`, `git commit -m "what changed"`, `git push`. Every commit is first checked for private things.
 5. **Build:** `gh workflow run Installers -f only=windows`, or without `-f` for all three systems. GitHub's computers run the checks and make the installers, so nothing is left behind here.
 6. **Update the Jack on this PC:** `node scripts/update-my-jack.mjs`.
-7. **Clean up** after testing here: delete `src-tauri/target`, which grows by many GB.
+7. **Clean up** after testing here: delete `src-tauri/target`, `node_modules`, `dist` and `models`. The first grows to 40 GB and more if it is left alone.
 
 | To do this | Command |
 |---|---|
@@ -44,7 +44,11 @@ This repository is the one source. A PC holds only a small copy of it (a few MB)
 | Test the engine | `cargo test`, inside `src-tauri` |
 | Test the whole app | `npx tauri build --debug --no-bundle`, then `node tests/app.mjs`, `learn.mjs`, `dock.mjs`, `brain.mjs`, `lesson.mjs` or `blender.mjs`, one at a time |
 
-The whole-app tests need the AI and voice files in `models/`. Copy or link that folder from an installed Jack (`models` beside `Jack.exe`, or `%LOCALAPPDATA%\local.jack.assistant\models`). They are too large for Git, about 11 GB, and Jack downloads them itself from pinned addresses, checking each file's fingerprint: see `src-tauri/src/setup.rs`.
+The whole-app tests need the AI and voice files in `models/`. On this PC, link them from the installed app, which takes no extra space: in Git Bash, `mkdir -p models && cp -rl "versions/Jack app/models/ai" "versions/Jack app/models/voice" models/`. Delete `models/` again afterwards; the app keeps its files. They are too large for Git, about 11 GB, and Jack downloads them itself from pinned addresses, checking each file's fingerprint: see `src-tauri/src/setup.rs`.
+
+**Never run the tests with the finished app.** Only a test build (`--debug`) uses a separate, empty data folder. The finished one always uses the person's real chats and settings.
+
+**On this PC,** `versions/Jack app` is the app in daily use. It is not in Git, so never delete it or its `models` folder.
 
 **No keys are needed.** Keys for an online AI or voice are typed into Jack's settings and kept by the operating system. `.mcp.json` lists optional design tools for Claude Code; one reads the variable `TWENTY_FIRST_API_KEY`.
 
