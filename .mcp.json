@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "shadcn": { "command": "cmd", "args": ["/c", "npx", "-y", "shadcn@4.24.1", "mcp"] },
+    "awwwards": { "command": "cmd", "args": ["/c", "npx", "-y", "awwwards-mcp@1.24.0"] },
+    "astryx": { "type": "http", "url": "https://astryx.atmeta.com/mcp" },
+    "21st": {
+      "type": "http",
+      "url": "https://21st.dev/api/mcp",
+      "headers": { "x-api-key": "${TWENTY_FIRST_API_KEY}" }
+    }
+  }
+}

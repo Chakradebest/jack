@@ -1,12 +1,39 @@
+# Secrets: never save these in Git
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+credentials*.json
+/secrets/
+
+# Things that can be downloaded or rebuilt
 node_modules/
 dist/
 target/
 src-tauri/gen/
-/models/
-.env*
-*.key
-*.pem
-*.log
-*.db
 __pycache__/
+*.log
+
+# AI models and local data
+/models/
+*.gguf
+*.onnx
+*.db
+*.sqlite
+
+# System files
 Thumbs.db
+Desktop.ini
+
+# Test screenshots: never commit
+/experiments/captures/
+
+# Python test environment
+.venv*/
+
+# Third-party AI skills, installed locally. Not part of Jack.
+.claude/skills/
+
+# The finished app on this PC, updated by scripts/update-my-jack.mjs
+/versions/

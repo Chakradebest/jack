@@ -39,6 +39,7 @@ jobs:
       - run: npm ci
       - run: node scripts/get-engine.mjs
         env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - run: node scripts/check-private.mjs
       - run: npm test
       - run: cargo test
         working-directory: src-tauri
@@ -54,6 +55,10 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
           if-no-files-found: error
+      # Just the program, for scripts/update-my-jack.mjs.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with: { name: Jack-windows-app, path: src-tauri/target/release/jack.exe }
       - name: Does it open on a Mac?
         if: runner.os == 'macOS'
         run: |

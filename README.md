@@ -62,6 +62,8 @@ cd src-tauri; cargo test
 
 `tests/` also drives the real app. Build with `npx tauri build --debug --no-bundle`, then run `node tests/app.mjs` or `node tests/lesson.mjs`, or `node tests/blender.mjs` with Blender 5.0 installed. The lesson test needs Python with Tk.
 
+[How development works](docs/DEVELOPMENT.md) covers the rest: building with GitHub, releases, and the status of every part.
+
 ## Privacy
 
 - A window is looked at only while Jack answers or teaches you. Pictures stay in memory and are never saved.
