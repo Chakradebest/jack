@@ -1,0 +1,12 @@
+New folder: New > Folder (Ctrl+Shift+N)
+Rename: click the file, then press F2 > type the new name, then press Enter
+Delete: click the file, then press Delete
+Copy: click the file, then press Ctrl+C > open the other folder, then press Ctrl+V
+Move: click the file, then press Ctrl+X > open the other folder, then press Ctrl+V
+Zip files: right-click the file > Compress to
+Unzip: open the zip file > Extract all
+Show file endings: View > Show > File name extensions
+Show hidden files: View > Show > Hidden items
+Bigger pictures: View > Large icons
+Change the order: Sort
+Find a file: type in the search box at the top right

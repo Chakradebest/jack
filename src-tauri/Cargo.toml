@@ -1,0 +1,68 @@
+[package]
+name = "jack"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "jack_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2.4"
+tauri-plugin-single-instance = "2.5"
+serde = { version = "1", features = ["derive"] }
+# Keeps the order things are written in. The model answers in that order, so it must be
+# able to look and think before it decides.
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["sync", "time", "macros", "process"] }
+futures-util = "0.3"
+# Talks to the AI engine on this PC, and to an online AI or voice only if the person sets one up.
+sha2 = "0.11"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+# The microphone, and the offline speech models.
+cpal = "0.18"
+sherpa-onnx = "2.0"
+base64 = "0.22"
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+# Taking a picture of one window, using Windows' own capture feature.
+windows-capture = "2.0"
+windows = { version = "0.101", features = [
+    "Graphics_Imaging", "Media_Core", "Media_Ocr", "Media_Playback", "Media_SpeechSynthesis", "Storage_Streams", "Foundation_Collections",
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Security_Credentials", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_JobObjects", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_Security", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }
+# Asks Windows which buttons and menus an app has.
+uiautomation = "0.26"
+
+[target.'cfg(not(windows))'.dependencies]
+enigo = "0.6"
+keyring = "4.2"
+libc = "0.2"
+png = "0.18"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["composite", "shape", "xinput"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventSource", "CGEventTypes"] }
+objc2-foundation = "0.3"
+objc2-vision = "0.3"
+# Lets the pointer's window be see-through.
+tauri = { version = "2.13", features = [] }
+xcap = "0.11"
+
+# Picture work is many times slower without this, even while developing.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,93 @@
+/* Jack's floating parts: the glass bar, and the lens that shows what to click. */
+
+html[data-window="bar"], html[data-window="overlay"] { background: transparent; }
+
+/* The frosted glass is Windows' own Acrylic; this only tints it. */
+.bar {
+  display: flex; align-items: center; gap: 4px; width: 100vw; height: 100vh; padding: 0 6px 0 2px;
+  background: color-mix(in srgb, var(--color-ground) 72%, transparent); font-size: 0.8125rem;
+}
+/* Linux has no frosted glass for windows, so there the bar is solid. */
+:root[data-solid] .bar { background: var(--color-raised); box-shadow: inset 0 0 0 1px var(--color-line); }
+.bar .icon { width: 28px; height: 28px; }
+.bar .button { height: 28px; padding: 0 10px; }
+.bar .send { color: var(--color-on-primary); background: var(--color-primary); }
+.bar .send:disabled { color: var(--color-soft); background: transparent; }
+/* The microphone's state is always visible: struck through, quiet, or filled while it listens. */
+.mic { position: relative; }
+.mic span { position: absolute; inset: 3px; border-radius: 50%; background: transparent; transition: scale 90ms linear; }
+.mic svg { position: relative; }
+.mic[data-ears="waiting"] { color: var(--color-ink); }
+.mic:is([data-ears="listening"], [data-ears="understanding"]) { color: var(--color-on-jack); background: transparent; }
+.mic:is([data-ears="listening"], [data-ears="understanding"]) span { background: var(--color-jack); }
+.mic[data-ears="unavailable"] { color: var(--color-stop); }
+.bar-input { flex: 1; min-width: 0; height: 100%; outline: none; font-size: 0.875rem; user-select: text; }
+.bar-text { font-weight: 500; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bar-text[data-long="true"] { -webkit-line-clamp: 5; line-height: 1.4; user-select: text; }
+
+.suggestion { min-width: 0; height: 24px; padding: 0 10px; border-radius: 12px; font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); background: var(--color-hover); transition: background 120ms ease; }
+.suggestion:hover { background: color-mix(in srgb, var(--color-hover), var(--color-ink) 12%); }
+
+.grip { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 8px; }
+.grip svg { width: 17px; height: 18px; overflow: visible; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.grip:hover svg { transform: translate(-2px, -2px); }
+.grip:active svg { transform: scale(0.92); }
+.grip[data-busy="true"] svg { animation: breathe 1.1s ease-in-out infinite; }
+
+.overlay { position: fixed; inset: 0; overflow: clip; pointer-events: none; }
+.overlay > * { position: absolute; top: 0; left: 0; transition: opacity 180ms ease; }
+.overlay:is([data-state="gone"], [data-hidden="true"]) > * { opacity: 0 !important; }
+
+/* Jack's pointer: small, rounded, one solid colour. The tip sits exactly on the target. */
+.pointer { margin: -3px 0 0 -3px; overflow: visible; transform-origin: 3px 3px; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.28)); }
+/* On arrival it taps the target once. When you click, it taps again. */
+.overlay[data-state="there"] .pointer-body { animation: tap 460ms cubic-bezier(0.23, 1, 0.32, 1); }
+.overlay[data-state="hit"] .pointer-body { animation: tap-again 300ms cubic-bezier(0.23, 1, 0.32, 1); }
+.overlay[data-state="looking"] .pointer { animation: breathe 1.5s ease-in-out infinite; }
+
+/* The white line around the colour keeps it visible on any app. */
+.outline-mark {
+  border: 2px solid var(--color-jack); border-radius: 9px; opacity: 0; scale: 0.96; box-shadow: 0 0 0 1.5px white;
+  transition: opacity 180ms ease, scale 240ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.overlay:is([data-state="there"], [data-state="hit"]) .outline-mark { opacity: 1; scale: 1; }
+.overlay[data-level="likely"] .outline-mark { border-style: dashed; box-shadow: none; }
+.overlay[data-level="area"] .outline-mark { border-color: transparent; border-radius: 24px; box-shadow: none; background: color-mix(in srgb, var(--color-jack) 22%, transparent); }
+.overlay[data-state="hit"] .outline-mark { background: color-mix(in srgb, var(--color-jack) 30%, transparent); }
+
+/* The words sit in a tag of the same colour, so pointer and words read as one. */
+/* Where to let go of something you drag. A soft area, because it's never exact. */
+.drop { opacity: 0; border-radius: 16px; background: color-mix(in srgb, var(--color-jack) 24%, transparent); outline: 2px dashed var(--color-jack); }
+.overlay[data-state="there"] .drop[data-on="true"] { opacity: 1; }
+
+.bubble {
+  width: max-content; max-width: calc(var(--text) * 19); padding: 0.5em 0.8em 0.55em; border-radius: 0.3em 0.9em 0.9em 0.9em;
+  font-size: var(--text); line-height: 1.35; color: var(--color-on-jack); background: var(--color-jack); box-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
+}
+.overlay .bubble { opacity: 0; }
+.overlay[data-state="there"] .bubble { opacity: 1; }
+.bubble-say { font-weight: 600; }
+.bubble-why, .bubble-note { font-size: 0.92em; }
+
+@keyframes tap { 45% { transform: translate(4px, 5px); } 70% { transform: translate(-1px, -1px); } }
+@keyframes tap-again { 40% { transform: scale(0.86); } }
+@keyframes breathe { 50% { opacity: 0.55; } }
+
+.sample { position: relative; display: flex; gap: 14px; height: 104px; margin-bottom: 8px; padding: 22px 28px; overflow: hidden; border-radius: 10px; background: var(--color-raised); }
+.sample .bubble { align-self: flex-start; margin-top: 18px; }
+.swatch { appearance: none; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 25%, transparent); }
+.own-colour { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--color-soft); box-shadow: inset 0 0 0 1.5px var(--color-soft); }
+.own-colour:hover { color: var(--color-ink); box-shadow: inset 0 0 0 1.5px var(--color-ink); }
+.own-colour:is([data-on="true"], :has(:focus-visible)) { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.own-colour input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.choice { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--color-raised); transition: background 120ms ease; }
+.choice:hover { background: var(--color-hover); }
+.choice:has(:checked) { outline: 2px solid var(--color-ink); outline-offset: 1px; }
+.choice:has(:focus-visible) { outline: 2px solid var(--color-action); outline-offset: 1px; }
+.choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.theme { place-items: end start; width: 112px; height: 56px; padding: 7px 9px; font-size: 0.75rem; white-space: nowrap; }
+.theme:hover { background: inherit; }
+.theme i { position: absolute; top: 9px; left: 9px; width: 22px; height: 8px; border-radius: 4px; }
+.choice svg { overflow: visible; }
+.swatch:checked { outline: 2px solid var(--color-ink); outline-offset: 2px; }

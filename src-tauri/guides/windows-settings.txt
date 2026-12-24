@@ -1,0 +1,15 @@
+Sections are on the left. Everything else opens on the right.
+Dark or light mode: Personalization > Colors > Choose your mode
+Wallpaper: Personalization > Background
+Text and icon size, brightness or resolution: System > Display
+Sound, speakers or microphone: System > Sound
+Notifications: System > Notifications
+Free up space: System > Storage
+Battery and sleep: System > Power & battery
+Uninstall an app: Apps > Installed apps > click the three dots beside the app > Uninstall
+Which app opens files or links: Apps > Default apps
+Apps that start with Windows: Apps > Startup
+Connect a Bluetooth device: Bluetooth & devices > Add device
+Wi-Fi: Network & internet > Wi-Fi
+Microphone or camera permission: Privacy & security > Microphone or Camera
+Update Windows: Windows Update > Check for updates

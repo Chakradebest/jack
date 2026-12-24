@@ -1,0 +1,17 @@
+Project is at the top left, the composition in the middle, the timeline at the bottom, Effects & Presets on the right.
+New composition: Composition > New Composition (Ctrl+N)
+Import: File > Import > File > choose the file > drag it from Project to the timeline (Ctrl+I)
+Add text: Layer > New > Text > type the words
+Add a background: Layer > New > Solid
+Add a shape: Layer > New > Shape Layer
+Animate position, size, rotation or see-through: click the layer > press P for position, S for scale, R for rotation or T for opacity > click the stopwatch beside it > move the playhead to a later moment > change the number
+Smooth movement: select the keyframes > Animation > Keyframe Assistant > Easy Ease (F9)
+Ready-made text animation: click the text layer > Animation > Browse Presets
+Blur: click the layer > Effect > Blur & Sharpen > Gaussian Blur
+Glow: click the layer > Effect > Stylize > Glow
+Green screen: click the layer > Effect > Keying > Keylight
+Track something: click the layer > Animation > Track Motion
+Track the camera: click the layer > Animation > Track Camera
+Group layers: select the layers > Layer > Pre-compose (Ctrl+Shift+C)
+Export: Composition > Add to Render Queue > Render
+Export an MP4: Composition > Add to Adobe Media Encoder Queue

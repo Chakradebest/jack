@@ -1,0 +1,10 @@
+Layers and pages are on the left, settings for what is selected on the right, tools along the bottom.
+New frame: press F, then draw it or pick a size on the right
+Rectangle, circle or text: press R, O or T, then drag on the canvas
+Colour: click the item > change Fill on the right
+Outline: click the item > click the plus beside Stroke on the right
+Shadow or blur: click the item > click the plus beside Effects on the right
+Space things evenly: select the items, then press Shift+A for auto layout
+Reuse something: click the item, then press Ctrl+Alt+K to create a component
+Link screens: Prototype > drag the dot on the item to the next frame
+Export: click the item > click the plus beside Export on the right

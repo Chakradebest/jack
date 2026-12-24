@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "What Jack's own windows may ask the system to do",
+  "windows": [
+    "main",
+    "bar",
+    "overlay"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-theme"
+  ]
+}

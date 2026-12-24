@@ -1,0 +1,11 @@
+Scene is at the top left, files (FileSystem) at the bottom left, Inspector on the right. 2D, 3D, Script and AssetLib are along the top.
+A player that moves is a CharacterBody2D with a Sprite2D and a CollisionShape2D inside, plus a script. Ground is a StaticBody2D with a CollisionShape2D, or a TileMapLayer.
+Add a node: click the parent in Scene, then press Ctrl+A > type its name > Create
+Add a script: right-click the node > Attach Script > Create
+Picture on a sprite: click the Sprite2D in Scene > drag the picture from FileSystem to Texture in Inspector
+Names for keys and buttons: Project > Project Settings > Input Map
+React to a click or a hit: click the node in Scene > Node > double-click the signal > Connect
+Reuse a scene: drag its file from FileSystem into the scene
+Run the game: press F5
+Run only this scene: press F6
+Export the game: Project > Export > Add > choose the system > Export Project

@@ -1,0 +1,41 @@
+Up is Z, not Y. The object must be selected (orange outline) before you change it.
+The menus above the 3D view change with the mode: Object Mode has Add and Object. Edit Mode has Mesh, Vertex, Edge and Face.
+Add a new shape (ball, box, cone, floor, monkey): Add > Mesh > Cube, UV Sphere, Cylinder, Plane, Cone, Torus or Monkey (Shift+A)
+Add sunlight: Add > Light > Sun
+Add a light bulb or lamp: Add > Light > Point
+Add a spotlight: Add > Light > Spot
+Add a soft light: Add > Light > Area
+Add a camera: Add > Camera
+Add text: Add > Text
+Delete something: Object > Delete (X)
+Copy or duplicate: Object > Duplicate Objects > move the mouse, then click to place the copy (Shift+D)
+Join objects: Object > Join (Ctrl+J)
+Move up or down: Object > Transform > Move > press Z, move the mouse, then click (G)
+Move sideways: Object > Transform > Move > press X or Y, move the mouse, then click (G)
+Rotate or turn: Object > Transform > Rotate > press X, Y or Z, move the mouse, then click (R)
+Make bigger or smaller: Object > Transform > Scale > move the mouse, then click (S)
+Colour: Shading > New > Base Color > pick a colour, then click outside the picker
+Smooth look, same shape: Object > Shade Auto Smooth
+Round the edges: Object Mode > Edit Mode > Edge > Bevel Edges > move the mouse, then click (Ctrl+B)
+Edit the shape: Object Mode > Edit Mode (Tab)
+Back to whole objects: Edit Mode > Object Mode (Tab)
+Cut in half: Object Mode > Edit Mode > Select > All > Mesh > Bisect > drag a line across the object
+Add a cut around the shape: Object Mode > Edit Mode > Edge > Loop Cut and Slide > click the edge to cut, then click again (Ctrl+R)
+Pull a face out: Object Mode > Edit Mode > press 3, then click the face > Face > Extrude Faces > move the mouse, then click (E)
+Give the selected object more detail: Object Mode > Edit Mode > Edge > Subdivide
+Mirror it: Object > Modifiers > Add Modifier > Generate > Mirror
+Repeat it in a row: Object > Modifiers > Add Modifier > Generate > Array
+Cut one shape out of another: Object > Modifiers > Add Modifier > Generate > Boolean
+Make the shape itself rounder: Object > Modifiers > Add Modifier > Generate > Subdivision Surface
+Animate a movement: Object > Animation > Insert Keyframe > click a later frame in the timeline at the bottom > move the object with G > Object > Animation > Insert Keyframe (I)
+Render a picture: Render > Render Image (F12)
+Render an animation: Render > Render Animation (Ctrl+F12)
+See what the camera sees: View > Cameras > Active Camera (Numpad 0)
+Import a model: File > Import > choose the format
+Export a model: File > Export > choose the format
+Save: File > Save (Ctrl+S)
+Select everything: Select > All (A)
+Hide something: Object > Show/Hide > Hide Selected (H)
+Show hidden things again: Object > Show/Hide > Show Hidden Objects (Alt+H)
+Put the cursor or object back in the middle: Object > Clear > Location
+Undo: Edit > Undo (Ctrl+Z)

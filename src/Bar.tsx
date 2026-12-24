@@ -1,0 +1,307 @@
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ArrowUp, Check, Mic, MicOff, PanelTop, Pause, Play, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { engine, on, type Ears, type Lesson, type Settings, type WindowInfo } from "./engine";
+import { drawIcon } from "./icon";
+import { jackColours, Pointer } from "./Pointer";
+import { wearTheme } from "./themes";
+import { understand } from "./spoken";
+
+type Mode = "idle" | "ask" | "lesson";
+
+/** Jack's bar: a place to ask, then the answer or the lesson's controls. Gone when idle. */
+export default function Bar() {
+  const [mode, setMode] = useState<Mode>("idle");
+  const [target, setTarget] = useState<WindowInfo | null>(null);
+  const [goal, setGoal] = useState("");
+  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [step, setStep] = useState(1);
+  const [ears, setEars] = useState<Ears>("off");
+  const [settings, setSettings] = useState<Settings>();
+  const level = useRef<HTMLSpanElement>(null);
+  const box = useRef<HTMLInputElement>(null);
+  const pressed = useRef<{ x: number; y: number } | null>(null);
+
+  const hearing = ears === "listening" || ears === "understanding";
+  // As small as what it shows: the words decide the height.
+  const words = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (mode === "idle" && !hearing) return void engine.shapeBar(0, 0);
+    if (hearing) return void engine.shapeBar(190, 42);
+    if (mode === "ask") return void engine.shapeBar(380, 42);
+    const fit = () => void engine.shapeBar(470, Math.min(Math.max(words.current!.offsetHeight + 16, 48), 190));
+    const changed = new ResizeObserver(fit);
+    changed.observe(words.current!);
+    return () => changed.disconnect();
+  }, [mode, hearing]);
+  // The icons by the clock and in the taskbar wear the same character and colour.
+  const look = settings && [settings.pointer_shape, settings.pointer_colour, settings.icon_style].join();
+  useEffect(() => {
+    if (!settings) return;
+    const icons = (["off", "waiting", "listening"] as const).map((ears) =>
+      Array.from(drawIcon(settings, 64, ears).getContext("2d")!.getImageData(0, 0, 64, 64).data));
+    void engine.wearIcons(64, icons, drawIcon(settings, 256).toDataURL().split(",")[1]);
+  }, [look]);
+  useEffect(() => wearTheme(settings?.theme), [settings?.theme]);
+  useEffect(() => {
+    if (mode === "ask") box.current?.focus();
+  }, [mode, target]);
+
+  async function open() {
+    setTarget(await engine.currentApp().catch(() => null));
+    setMode((m) => (m === "lesson" ? m : "ask"));
+  }
+
+  function begin(window: WindowInfo | null, wanted: string) {
+    setGoal(wanted);
+    setTarget(window);
+    setLesson({ kind: "thinking", searching: false });
+    setStep(1);
+    setMode("lesson");
+    engine
+      .ask(window?.id ?? null, wanted)
+      .catch((e) => setLesson({ kind: "problem", message: String(e) }));
+  }
+
+  function dismiss(how: string) {
+    const running = now.current.mode === "lesson" && !["done", "problem", "answer"].includes(now.current.lesson?.kind ?? "");
+    if (running) void engine.stop(how);
+    else setMode("idle");
+  }
+
+  async function onHeard(words: string) {
+    const live = now.current.mode === "lesson" && ["looking", "step", "paused", "check"].includes(now.current.lesson?.kind ?? "");
+    const meant = understand(words, live);
+    if ("nudge" in meant) return void engine.tellLesson(meant.nudge);
+    if (meant.goal) begin(await engine.currentApp().catch(() => null), meant.goal);
+  }
+  // The listeners below are set up once, so they read the latest values from here.
+  const now = useRef({ mode, lesson, goal, onHeard });
+  now.current = { mode, lesson, goal, onHeard };
+
+  useEffect(() => {
+    const listening = [
+      listen("summon", open),
+      listen("dismiss", () => dismiss("Jack’s icon")),
+      listen("settings", () => void engine.settings().then(setSettings)),
+      listen<Ears>("ears", (e) => setEars(e.payload)),
+      listen<string>("heard", (e) => void now.current.onHeard(e.payload)),
+      listen<number>("ear-level", (e) => level.current?.style.setProperty("scale", String(1 + e.payload * 0.9))),
+      listen<Lesson>("lesson", ({ payload }) => {
+        if (payload.kind === "ended") return setMode("idle");
+        if (payload.kind === "hidden" || payload.kind === "moved" || payload.kind === "hit") return;
+        setMode("lesson");
+        if ("step" in payload) setStep(payload.step);
+        setLesson(payload);
+      }),
+    ];
+    // Clicking anywhere else closes it, unless something is already typed.
+    const away = () => now.current.mode === "ask" && !now.current.goal.trim() && setMode("idle");
+    const escape = (e: KeyboardEvent) => e.key === "Escape" && dismiss("Esc");
+    window.addEventListener("blur", away);
+    window.addEventListener("keydown", escape);
+    void engine.ears().then(setEars);
+    void engine.settings().then(setSettings);
+    return () => {
+      window.removeEventListener("blur", away);
+      window.removeEventListener("keydown", escape);
+      listening.forEach((l) => void l.then((stop) => stop()));
+    };
+  }, []);
+
+  // Always visible, and always one click to close the microphone.
+  const canHear = ears !== "off" && ears !== "unavailable";
+  const mic = (
+    <button
+      type="button"
+      className="icon mic"
+      data-ears={ears}
+      aria-pressed={canHear}
+      aria-label={canHear ? "Turn the microphone off" : "Turn the microphone on"}
+      title={
+        ears === "unavailable" ? "No microphone found, or the voice files are missing"
+        : ears === "waiting" ? "Waiting for “Hey Jack”. Click to turn the microphone off"
+        : ears === "off" ? "The microphone is closed. Hold Ctrl+Alt+J to talk, or click to change it"
+        : "Listening. Click to turn the microphone off"
+      }
+      onClick={() => void engine.changeSetting("microphone", !on(settings, "microphone"))}
+    >
+      <span ref={level} />
+      {canHear ? <Mic /> : <MicOff />}
+    </button>
+  );
+
+  // Click it to open or close. While open, it is also the handle to move the bar.
+  const grip = (
+    <button
+      className="grip"
+      data-busy={mode === "lesson" && (lesson?.kind === "looking" || lesson?.kind === "thinking")}
+      aria-label="Move or close Jack"
+      title="Drag to move, click to close"
+      onPointerDown={(e) => {
+        if (e.button === 0) pressed.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        const from = pressed.current;
+        if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) {
+          pressed.current = null;
+          void getCurrentWindow().startDragging();
+        }
+      }}
+      onPointerUp={() => {
+        if (pressed.current && mode === "ask") setMode("idle");
+        pressed.current = null;
+      }}
+    >
+      <Pointer shape={settings?.pointer_shape} />
+    </button>
+  );
+
+  const speaks = on(settings, "speak");
+  const speaker = (
+    <button
+      type="button"
+      className="icon"
+      aria-pressed={!speaks}
+      aria-label={speaks ? "Mute Jack" : "Unmute Jack"}
+      title={speaks ? "Mute Jack’s voice" : "Jack’s voice is muted"}
+      onClick={() => void engine.changeSetting("speak", !speaks)}
+    >
+      {speaks ? <Volume2 /> : <VolumeX />}
+    </button>
+  );
+  const colour = jackColours(settings);
+
+  if (hearing) {
+    return (
+      <div className="bar" data-mode={mode} style={colour}>
+        {grip}
+        <p className="bar-text flex-1">{ears === "listening" ? "I’m listening" : "One moment"}</p>
+        {mic}
+      </div>
+    );
+  }
+
+  if (mode === "idle") return null;
+
+  if (mode === "ask") {
+    return (
+      <form
+        className="bar" data-mode={mode}
+        style={colour}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (goal.trim()) begin(target, goal.trim());
+        }}
+      >
+        {grip}
+        <input
+          ref={box}
+          className="bar-input"
+          aria-label="Ask Jack"
+          placeholder="Ask Jack anything"
+          title={target ? `Jack can look at ${target.app} to help` : undefined}
+          maxLength={500}
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+        />
+        {mic}
+        <button type="button" className="icon" aria-label="Conversations and settings" title="Conversations and settings" onClick={() => void engine.openMain()}>
+          <PanelTop />
+        </button>
+        <button className="icon send" aria-label="Ask" title="Ask (Enter)" disabled={!goal.trim()}>
+          <ArrowUp />
+        </button>
+        <button type="button" className="icon" aria-label="Close Jack" title="Close (Esc)" onClick={() => setMode("idle")}>
+          <X />
+        </button>
+      </form>
+    );
+  }
+
+  const over = lesson?.kind === "done" || lesson?.kind === "problem" || lesson?.kind === "answer";
+  return (
+    <div className="bar" data-mode={mode} style={colour}>
+      {grip}
+      <div ref={words} className="min-w-0 flex-1" role="status">
+        <p className="bar-text" data-long={lesson?.kind === "answer"}>
+          {lesson?.kind === "thinking" && (lesson.searching ? "Looking it up" : "Thinking")}
+          {lesson?.kind === "answer" && lesson.say}
+          {lesson?.kind === "looking" && `Looking at ${target?.app}`}
+          {lesson?.kind === "step" && lesson.say}
+          {lesson?.kind === "paused" && "Paused. Nothing is being looked at."}
+          {lesson?.kind === "check" && "Is that what you wanted?"}
+          {lesson?.kind === "done" && lesson.say}
+          {lesson?.kind === "problem" && lesson.message}
+        </p>
+        <p className="truncate text-xs text-soft">
+          {lesson?.kind === "step" && lesson.action === "do" ? "Do this in the app, then click Done."
+            : lesson?.kind === "step" && !lesson.mark
+            ? "I can’t find it on screen for certain, so I’m not pointing."
+            : lesson?.kind === "answer" && lesson.sources.length ? `From ${lesson.sources.join(", ")}`
+            : over || lesson?.kind === "thinking" ? goal
+            : `Step ${step}: ${goal}`}
+        </p>
+        {lesson?.kind === "answer" && lesson.next.length > 0 && (
+          <p className="mt-2 flex gap-1.5">
+            {lesson.next.map((n) => (
+              <button key={n} className="suggestion" title={n} onClick={() => begin(target, n)}>{n}</button>
+            ))}
+          </p>
+        )}
+      </div>
+      {lesson?.kind === "step" && (
+        <>
+          <button className="button send" onClick={() => void engine.tellLesson("next")}>
+            <Check /> Done
+          </button>
+          <button className="icon" aria-label="That’s not right" title="That’s not right. Look again" onClick={() => void engine.tellLesson("wrong")}>
+            <RotateCcw />
+          </button>
+          <button className="icon" aria-label="Pause" title="Pause" onClick={() => void engine.tellLesson("pause")}>
+            <Pause />
+          </button>
+        </>
+      )}
+      {lesson?.kind === "check" && (
+        <>
+          <button className="button send" onClick={() => void engine.tellLesson("next")}>
+            <Check /> Yes
+          </button>
+          <button className="button" onClick={() => void engine.tellLesson("wrong")}>
+            Not yet
+          </button>
+        </>
+      )}
+      {lesson?.kind === "paused" && (
+        <button className="button send" onClick={() => void engine.tellLesson("next")}>
+          <Play /> Continue
+        </button>
+      )}
+      {over && (
+        <button
+          className="button send"
+          onClick={() => {
+            if (lesson?.kind !== "problem") setGoal("");
+            setMode("ask");
+            void open();
+          }}
+        >
+          {lesson?.kind === "problem" ? "Try again" : lesson?.kind === "answer" ? "Ask more" : "What’s next?"}
+        </button>
+      )}
+      {speaker}
+      {mic}
+      <button
+        className="icon"
+        aria-label="End lesson"
+        title="End lesson"
+        // While it is still looking, only the stop signal can interrupt the model.
+        onClick={() => (over ? setMode("idle") : void engine.stop("the X"))}
+      >
+        <X />
+      </button>
+    </div>
+  );
+}

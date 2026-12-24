@@ -1,0 +1,81 @@
+# Jack
+
+A desktop teacher for Windows. Say **"Hey Jack"**, ask how to do something in the app you're using, and Jack's own pointer shows you what to click, one step at a time. You do the clicking, so you learn it.
+
+Jack looks at the screen the way you do. It needs no plugin or special support from the app it teaches.
+
+**Status: early (0.1).** Best tested on Windows 11. Linux works on desktops with X11. The Mac version is new and needs testers.
+
+## What it does
+
+- **Teaches on screen.** Finds the real button, points at it, waits for you to click, then looks again.
+- **Doesn't bluff.** If it can't find something for certain, it says so instead of pointing at a guess.
+- **Runs on your PC.** Thinking, hearing and speaking all work offline and free. Online AI and voices are optional and use your own key.
+- **Frees your graphics card** as soon as it has finished answering.
+- **Speaks with feeling.** Gentle while explaining, excited when you succeed. Eight sound effects, and voices you can mix.
+- **Dictation.** Hold Ctrl+Alt+D and your words are typed into any app.
+- **Yours to style.** 20 characters, 77 themes with Liquid Glass, 22 app icons, any colour, and a name of your choice.
+
+| Keys | |
+|---|---|
+| Tap **Ctrl+Alt+J** | Type a question |
+| Hold **Ctrl+Alt+J** | Talk |
+| Hold **Ctrl+Alt+D** | Dictate into the app you're using |
+| **Ctrl+Alt+Backspace** | Stop everything |
+
+## Install it
+
+1. Go to **Releases** on the right of this page and download `Jack-windows-setup.exe`.
+2. Open it. Windows may say it protected your PC, because Jack isn't signed by a paid certificate. Choose **More info**, then **Run anyway**.
+3. Jack opens and asks for one choice, then downloads its AI and voice once:
+
+| Version | Download | Good for |
+|---|---|---|
+| **Full** | 7.4 GB | A graphics card with 8 GB of memory or more |
+| **Light** | 4.2 GB | Smaller computers. Makes more mistakes |
+
+**Linux:** download the `.deb` file and open it with your software centre, or run `sudo apt install ./Jack*.deb`. Jack needs an X11 session, sometimes called Xorg. On Wayland it can only see some windows.
+
+**Mac (Apple chips):** see the release page for whether it is available yet.
+
+## Build it yourself
+
+You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs) and on Windows the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). On Linux, see `.github/workflows/installers.yml` for the packages.
+
+```powershell
+npm ci
+node scripts/get-engine.mjs
+npx tauri build
+```
+
+The installer is then in `src-tauri/target/release/bundle/nsis`.
+
+## Test it
+
+```powershell
+npm test
+cd src-tauri; cargo test
+```
+
+`tests/` also drives the real app. Build with `npx tauri build --debug --no-bundle`, then run `node tests/app.mjs` or `node tests/lesson.mjs`. The lesson test needs Python with Tk.
+
+## Privacy
+
+- A window is looked at only while Jack answers or teaches you. Pictures stay in memory and are never saved.
+- Sound is understood on your PC and never saved. The icon by the clock turns grey when the microphone is closed.
+- If "Look things up online" is on, your question and the app's name go to a search service. Never a picture.
+- If you choose an online AI, pictures of the window you're learning go to that service.
+- Keys are kept in Windows Credential Manager.
+- Saved conversations are stored on your PC without encryption.
+
+## Known limits
+
+- Tested most in a practice app, plus one full lesson in DaVinci Resolve. Other apps may work less well.
+- "Hey Jack" was tuned with computer-made voices.
+- On Mac and Linux, Jack finds buttons by reading them. On Windows it can also ask the system.
+- Windows permission prompts, the lock screen and protected video can't be seen by any app like this.
+- Free web search without a key is sometimes refused. A Google AI key makes it reliable.
+
+## Licence
+
+Jack is free to use, change and share under the [MIT licence](LICENSE). Parts made by others keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

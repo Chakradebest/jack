@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+/models/
+.env*
+*.key
+*.pem
+*.log
+*.db
+__pycache__/
+Thumbs.db

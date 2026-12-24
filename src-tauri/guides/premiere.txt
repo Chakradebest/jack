@@ -1,0 +1,15 @@
+Project is at the bottom left, the timeline at the bottom right, the picture at the top right. Missing panels open from the Window menu.
+Import: File > Import > choose the files > drag the clip to the timeline (Ctrl+I)
+Cut a clip: put the playhead where to cut > Sequence > Add Edit (Ctrl+K)
+Delete and close the gap: click the clip > Edit > Ripple Delete
+Add text: press T, click the picture, then type
+Add a transition: Window > Effects > Video Transitions > Dissolve > drag Cross Dissolve onto the cut
+Add an effect: Window > Effects > drag the effect onto the clip
+Zoom, position or see-through: click the clip > Window > Effect Controls > change the numbers under Motion
+Change the speed: click the clip > Clip > Speed/Duration (Ctrl+R)
+Change the volume: click the clip > Clip > Audio Options > Audio Gain (G)
+Steady shaky footage: Window > Effects > drag Warp Stabilizer onto the clip
+Change the colours: Window > Lumetri Color
+Green screen: Window > Effects > drag Ultra Key onto the clip
+Captions: Window > Text
+Export the video: File > Export > Media > Export (Ctrl+M)

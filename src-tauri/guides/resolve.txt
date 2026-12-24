@@ -1,0 +1,19 @@
+Pages are along the bottom: Media, Cut, Edit, Fusion, Color, Fairlight, Deliver. Most work is on the Edit page.
+On the Edit page, Media Pool and Effects are buttons at the top left, Inspector is at the top right and the timeline is at the bottom. A button that is already on needs no click.
+The playhead is the line on the timeline that shows the current moment.
+Import footage: File > Import > Media > choose the files > drag the clip from the Media Pool to the timeline (Ctrl+I)
+Add a title: Edit > Effects > Titles > drag Text+ or a fitting title onto the timeline, above the clip
+Change the words of a title: click the title on the timeline > Inspector > type the new words
+Add a transition: Edit > Effects > Video Transitions > drag Cross Dissolve onto the cut between two clips
+Add an effect: Edit > Effects > Open FX > drag the effect onto the clip
+Cut a clip: put the playhead where to cut > Timeline > Razor (Ctrl+B)
+Delete a clip: click the clip, then press Backspace
+Zoom, crop, move or rotate a clip: click the clip > Inspector > Video > change the numbers under Transform
+Fade in or out: drag the small white handle at the top corner of the clip inwards
+Change the speed: click the clip > Clip > Change Clip Speed (R)
+Change the volume: click the clip > Inspector > Audio > move the Volume slider
+Steady shaky footage: click the clip > Inspector > Video > Stabilization > Stabilize
+Change the colours: Color > drag the Lift wheel for shadows, Gamma for middle tones or Gain for highlights
+Green screen: Edit > Effects > Open FX > drag 3D Keyer onto the clip
+New timeline: File > New Timeline (Ctrl+N)
+Export the video: Deliver > choose a preset > Add to Render Queue > Render All

@@ -1,0 +1,87 @@
+// The only file that talks to the Rust engine. Everything else uses these functions.
+import { Channel, invoke } from "@tauri-apps/api/core";
+
+export type Conversation = { id: number; title: string };
+export type Message = { role: "user" | "assistant"; content: string; looked_at: string | null };
+export type WindowInfo = { id: number; title: string; app: string };
+export type Preview = { app: string; png_base64: string };
+export type Activity = { id: number; at: string; what: string; approved_by: string };
+export type KeyName = "ai" | "voice" | "google";
+/** Every choice, by name. Yes and no are the words "true" and "false". */
+export type Settings = Record<string, string>;
+export const on = (settings: Settings | undefined, name: string) => settings?.[name] === "true";
+export type ApprovalRequest = { id: number; description: string };
+export type Status = {
+  problem: string | null;
+  installed: { name: string; size: number }[];
+  ready: boolean;
+  installing: boolean;
+  stop_key_ready: boolean;
+  hears: Ears;
+};
+export type Snapshot = {
+  saved: Conversation[];
+  status: Status;
+  settings: Settings;
+  activity: Activity[];
+};
+/** Real pixels, measured from the main screen's top left corner. */
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Mark = { rect: Rect; level: "confirmed" | "likely" | "area" };
+export type Lesson =
+  | { kind: "thinking"; searching: boolean }
+  | { kind: "answer"; say: string; sources: string[]; next: string[] }
+  | { kind: "looking"; step: number }
+  | { kind: "step"; step: number; say: string; why: string; mark: Mark | null; from: [number, number]; action?: "click" | "double-click" | "drag" | "type" | "do"; to?: Rect | null }
+  | { kind: "hit" }
+  | { kind: "hidden"; hidden: boolean }
+  | { kind: "moved"; mark: Mark }
+  | { kind: "paused" }
+  | { kind: "check" }
+  | { kind: "done"; say: string }
+  | { kind: "ended" }
+  | { kind: "problem"; message: string };
+export type Ears = "off" | "waiting" | "listening" | "understanding" | "unavailable";
+export type ChatEvent =
+  | { kind: "started"; conversation: number; waking: boolean }
+  | { kind: "text"; text: string }
+  | { kind: "finished" }
+  | { kind: "stopped" }
+  | { kind: "failed"; message: string };
+
+export const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+export const engine = {
+  status: () => invoke<Status>("status"),
+  settings: () => invoke<Settings>("settings"),
+  changeSetting: (key: string, value: string | boolean) =>
+    invoke<Settings>("change_setting", { key, value: String(value) }),
+  conversations: () => invoke<Conversation[]>("conversations"),
+  messages: (conversation: number) => invoke<Message[]>("messages", { conversation }),
+  activity: () => invoke<Activity[]>("activity"),
+  stop: (how: string) => invoke<void>("stop_everything", { how }),
+  requestDelete: (conversation: number) =>
+    invoke<ApprovalRequest>("request_delete", { conversation }),
+  requestClearActivity: () => invoke<ApprovalRequest>("request_clear_activity"),
+  answerRequest: (id: number, allow: boolean) => invoke<void>("answer_request", { id, allow }),
+  windows: () => invoke<WindowInfo[]>("windows_to_look_at"),
+  lookAt: (window: number) => invoke<Preview>("look_at", { window }),
+  forgetPicture: () => invoke<void>("forget_picture"),
+  openMain: () => invoke<void>("open_main"),
+  ears: () => invoke<Ears>("ear_state"),
+  saveKey: (name: KeyName, key: string) => invoke<void>("save_key", { name, key }),
+  hasKey: (name: KeyName) => invoke<boolean>("has_key", { name }),
+  tryVoice: () => invoke<void>("try_voice"),
+  currentApp: () => invoke<WindowInfo | null>("current_app"),
+  ask: (window: number | null, goal: string) => invoke<void>("ask_jack", { window, goal }),
+  tellLesson: (nudge: "next" | "wrong" | "pause" | "end") => invoke<void>("tell_lesson", { nudge }),
+  setUp: (edition: string) => invoke<void>("set_up", { edition }),
+  stopSetUp: () => invoke<void>("stop_set_up"),
+  wearIcons: (size: number, icons: number[][], png: string) => invoke<void>("wear_icons", { size, icons, png }),
+  shapeBar: (width: number, height: number) => invoke<void>("shape_bar", { width, height }),
+  send(conversation: number | null, message: string, onEvent: (e: ChatEvent) => void) {
+    const events = new Channel<ChatEvent>();
+    events.onmessage = onEvent;
+    return invoke<void>("send_message", { conversation, message, events });
+  },
+};

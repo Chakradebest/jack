@@ -1,0 +1,85 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Jack",
+  "version": "0.1.0",
+  "identifier": "local.jack.assistant",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Jack",
+        "width": 1080,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
+        "theme": "Dark",
+        "transparent": true,
+        "windowEffects": {
+          "effects": ["mica", "underWindowBackground"]
+        },
+        "visible": false,
+        "create": false
+      },
+      {
+        "label": "bar",
+        "title": "Jack bar",
+        "width": 380,
+        "height": 42,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "theme": "Dark",
+        "contentProtected": true,
+        "windowEffects": {
+          "effects": ["acrylic", "hudWindow"]
+        },
+        "create": false,
+        "visible": false
+      },
+      {
+        "label": "overlay",
+        "title": "Jack cursor",
+        "visible": false,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "focusable": false,
+        "contentProtected": true,
+        "create": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "resources": { "../models/engine": "models/engine" },
+    "publisher": "The Jack project",
+    "license": "MIT",
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

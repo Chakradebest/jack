@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "targets": ["deb", "rpm"],
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "deb": { "depends": ["tesseract-ocr", "libvulkan1"] },
+      "rpm": { "depends": ["tesseract", "vulkan-loader"] }
+    }
+  }
+}

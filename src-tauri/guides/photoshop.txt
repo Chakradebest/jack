@@ -1,0 +1,22 @@
+Tools are on the left, their options along the top, Layers at the bottom right. Click the right layer before changing anything.
+Remove the background: Select > Subject > Layer > Layer Mask > Reveal Selection
+Select the person or thing: Select > Subject
+Clean the edges of a selection: Select > Select and Mask
+Create a mask: select the part to keep > Layer > Layer Mask > Reveal Selection
+Remove an object: press J for the healing brush, then paint over the object
+Add text: press T, click the picture, then type
+Resize a layer: Edit > Free Transform > drag a corner, then press Enter (Ctrl+T)
+Resize the whole picture: Image > Image Size
+More room around the picture: Image > Canvas Size
+Crop: press C, drag the corners, then press Enter
+Brightness: Layer > New Adjustment Layer > Curves
+Change a colour: Layer > New Adjustment Layer > Hue/Saturation
+Black and white: Layer > New Adjustment Layer > Black & White
+Blur: Filter > Blur > Gaussian Blur
+Shadow, outline or glow: Layer > Layer Style > Drop Shadow, Stroke or Outer Glow
+New layer: Layer > New > Layer
+Duplicate a layer: Layer > Duplicate Layer (Ctrl+J)
+Deselect: Select > Deselect (Ctrl+D)
+Undo: Edit > Undo (Ctrl+Z)
+Export a picture: File > Export > Export As
+Save with layers: File > Save As
