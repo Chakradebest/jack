@@ -1,0 +1,37 @@
+The toolbar along the top has the tools, most as icons. The list on the left has the features. Parts are listed below it. Tabs are at the bottom.
+Keys for the main tools: Shift+S sketch, Shift+E extrude, Shift+W revolve, Shift+F fillet. Enter accepts, Escape cancels, P shows or hides the planes, Shift+7 shows the part from a corner.
+When a sketch is open and you press Shift+E, its closed shapes are chosen by themselves.
+To find any tool by name: click Search tools at the right end of the toolbar (Alt+C), type the name, then click it in the list.
+A tool opens a small box at the top left. The green check in it accepts, the red cross cancels.
+A solid part is made like this: sketch a flat closed shape on a plane or face, accept the sketch, then extrude it. A sketch alone is not a part.
+In a sketch these keys start a tool: L line, C circle, G rectangle from a corner, R rectangle from its centre, D dimension, M trim, Q construction line, N look straight at the sketch, F fit everything on screen, Escape stops the tool.
+To set a size in a sketch: press D, click the line or circle, click beside it, type the number, press Enter.
+Hold the right mouse button and move to turn the view. Hold the middle button and move to slide it. The wheel zooms.
+Real sizes: an EC11 rotary encoder and most potentiometers have a 6 mm shaft. The usual D shape is 4.5 mm across from the flat side, about 15 to 20 mm long, on a body of about 12 by 12 mm with an M7 thread. Printed holes need about 0.2 mm extra. A comfortable knob is 15 to 25 mm wide and 12 to 18 mm high.
+More real sizes: M3 screws need a 3.4 mm hole, M4 4.5 mm, M5 5.5 mm. A keyboard switch needs a 14 by 14 mm hole in a 1.5 mm plate, 19.05 mm apart. A 608 bearing is 22 mm outside, 8 mm inside, 7 mm wide.
+Start a sketch on the ground plane: press Shift+S > click Top in the list on the left
+Start a sketch on a face: press Shift+S > click the flat face of the part
+Draw a circle with an exact size: press C, then click the centre point > move out and click again > press D, then click the circle > click beside it, type the size and press Enter
+Draw a rectangle with an exact size: press R, then click the centre point > move out and click again > press D, then click one side > click beside it, type the size and press Enter > press D, then click the other side > click beside it, type the size and press Enter
+Finish the sketch: click the green check in the sketch box
+Make a sketch solid: press Shift+E > type the depth in the Extrude box > click the green check in the Extrude box
+Cut a hole or pocket: press Shift+E > Remove > type the depth in the Extrude box > click the green check in the Extrude box
+Round an edge: press Shift+F > click the edge > type the radius > click the green check in the Fillet box
+Export for 3D printing: right-click the part in the Parts list at the lower left > Export > choose STL as the format > click the Export button
+Undo: press Ctrl+Z
+# Make a knob for an EC11 rotary encoder or potentiometer
+20 mm wide and 15 mm high, for the usual 6 mm shaft with a flat side. The hole is 6.2 mm, and 4.7 mm across from the flat side, so a printed knob slides on. Measure your shaft first: some are round or grooved.
+Draw the round outline, 20 mm wide: press Shift+S to start a sketch > click Top in the list on the left > press C, then click the centre point in the middle > move out and click to place the circle > press D, then click the edge of the circle > click beside it, type 20 and press Enter
+Make it solid, 15 mm high: press Shift+E to extrude > type 15 as the depth in the Extrude box > click the green check in the Extrude box
+Draw a 6.2 mm circle on the bottom: hold the right mouse button and move until you see the flat bottom > press Shift+S, then click the flat bottom of the knob > press N to look straight at it > press C, then click the centre point > move out a little and click to place the circle > press D, then click the edge of the small circle > click beside it, type 6.2 and press Enter
+Give the hole its flat side: press L, then draw a straight line across the small circle, from edge to edge > press Escape, then press D and click that line > click the centre point, then click beside it > type 1.6 and press Enter > press M, then click the thin slice of the circle beyond the line
+Cut the hole, 12 mm deep: press Shift+E to extrude > Remove > type 12 as the depth in the Extrude box > click the green check in the Extrude box
+Round the top edge: hold the right mouse button and move until you see the top > press Shift+F, then click the round top edge > type 1 as the radius and press Enter
+Save it for 3D printing: right-click the part in the Parts list at the lower left > Export > choose STL as the format > click the Export button
+# Make a flat plate with four screw holes
+60 by 40 mm and 3 mm thick, with 3.4 mm holes for M3 screws, 5 mm from each edge. Change the numbers to fit your screws.
+Draw the plate, 60 by 40 mm: press Shift+S to start a sketch > click Top in the list on the left > press R, then click the centre point in the middle > move out and click to place the rectangle > press D, then click the top side > click beside it, type 60 and press Enter > press D, then click the left side > click beside it, type 40 and press Enter
+Make it solid, 3 mm thick: press Shift+E to extrude > type 3 as the depth in the Extrude box > click the green check in the Extrude box
+Draw the four holes: press Shift+S, then click the big flat top > press N to look straight at it > press C, then draw one small circle in each corner > press D, click one circle, click beside it, type 3.4 and press Enter, and do the same for the others > press D, then set the middle of each circle to 5 mm from both edges
+Cut the holes: press Shift+E to extrude > Remove > type 3 as the depth in the Extrude box > click the green check in the Extrude box
+Save it for 3D printing: right-click the part in the Parts list at the lower left > Export > choose STL as the format > click the Export button

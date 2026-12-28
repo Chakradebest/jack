@@ -592,7 +592,12 @@ fn begin(
         ),
         None => None,
     };
+    if let Some(folder) = own_guides(&app) {
+        guide::read_own(&folder);
+    }
     let name = info.as_ref().map(|i| i.app.clone()).unwrap_or_default();
+    let title = info.as_ref().map(|i| i.title.as_str()).unwrap_or_default();
+    let (place, known) = guide::place(&name, title);
     let web = options.on("web");
     let what = if name.is_empty() {
         "Answered a question".into()
@@ -603,9 +608,6 @@ fn begin(
     jack.store
         .log(&format!("{what}{how}"), "You")
         .map_err(text)?;
-    if let Some(folder) = own_guides(&app) {
-        guide::read_own(&folder);
-    }
     let (send, nudges) = mpsc::unbounded_channel();
     // Replacing the sender ends a lesson that was still running.
     *jack.lesson.lock().unwrap() = Some(send);
@@ -614,8 +616,8 @@ fn begin(
         length: options.get("text_length").into(),
         goal,
         window: info.as_ref().map(|i| i.id as isize),
-        guide: guide::guide_to(&name),
-        name: name.clone(),
+        guide: known,
+        name: place,
         web,
         google_key: secrets::google(&options),
         manner: options.manner(),
@@ -626,6 +628,9 @@ fn begin(
         closest: String::new(),
         about: memory::for_the_model(jack),
         route: guide::Route::default(),
+        part: None,
+        see: String::new(),
+        whole: String::new(),
         stop: jack.stop.subscribe(),
         nudges,
         app: app.clone(),
@@ -879,11 +884,15 @@ pub fn run() {
     if std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
-    tauri::Builder::default()
-        // Starting Jack twice just brings the first one forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let mut builder = tauri::Builder::default();
+    // Starting Jack twice just brings the first one forward. A test runs beside it instead, so
+    // nobody's own Jack has to be closed.
+    if !(cfg!(debug_assertions) && std::env::var_os("JACK_TEST_DATA").is_some()) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app)
-        }))
+        }));
+    }
+    builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, keys, event| {

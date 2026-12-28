@@ -1,0 +1,6 @@
+Sorty clears out a messy folder one file at a time. It shows a preview, you decide, and the next file appears.
+Drag a file right to keep it, left for later, up to skip. Or use the arrow keys. M moves it, Delete puts it in the Recycle Bin, Ctrl+Z undoes.
+Drop a file on a folder below it, or press that folder's number, to put it there.
+You can also search, filter, find duplicates by content, see which folders take the most space, and write rules that show what they would move first.
+Nothing is deleted for good, and no file is ever overwritten.
+Themes, icons and the glass sliders are in the settings.

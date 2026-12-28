@@ -204,6 +204,9 @@ impl Engine {
         if let Some(card) = card {
             command.args(["--device", card]);
         }
+        // Repeating recorded work is a little quicker, but RTX 50 laptop cards now and then hang
+        // on it for many seconds (nvlddmkm 153 in Windows' log, llama.cpp issue 27330).
+        command.env("GGML_VK_DISABLE_GRAPH_REPLAY", "1");
         // Without the key, no other program or web page can use Jack's AI.
         command.env("LLAMA_API_KEY", &key);
         #[cfg(debug_assertions)]

@@ -277,3 +277,18 @@ pub fn screen_is_taken() -> bool {
         .contains(&s)
     })
 }
+
+/// How long ago the person last used the mouse or keyboard. Windows says only when, never what.
+pub fn idle() -> Option<std::time::Duration> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: Windows fills in the one number of our own struct.
+    let known = unsafe { GetLastInputInfo(&raw mut last) }.as_bool();
+    // SAFETY: only reads the clock.
+    let now = unsafe { GetTickCount() };
+    known.then(|| std::time::Duration::from_millis(now.wrapping_sub(last.dwTime).into()))
+}

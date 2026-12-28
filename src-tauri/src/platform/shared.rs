@@ -224,3 +224,8 @@ mod tests {
 pub fn screen_is_taken() -> bool {
     false
 }
+
+/// Only Windows says when the person last did something. Elsewhere Jack looks every so often.
+pub fn idle() -> Option<Duration> {
+    None
+}

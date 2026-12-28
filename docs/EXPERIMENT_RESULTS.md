@@ -260,3 +260,20 @@ The clicks are simulated inside Blender, exactly where Jack points. The goals we
 **Mac:** the first build on a real Mac (GitHub's) failed because of a missing build switch, now added.
 
 Later that night the Mac version built, passed the same 64 checks, installed from its `.dmg` and opened on GitHub's Mac, and its AI engine started. Seeing the screen, pointing, hearing and speaking are still untried there.
+
+## Whole projects, watching, and rethinking, 28 December 2026
+
+**The report:** "Help me make an EC11 encoder knob" in Onshape stopped after the first sketch, and Jack kept asking to click Done.
+
+**Planning** (experiments/s10_project_plan.py). Left to itself, the AI says an EC11 shaft is 3 mm and adds pointless screw holes. Given the app's guide with real sizes, it plans a proper knob in 3 seconds. Up to 700 tokens of thinking took 11 seconds and wasn't better. Its LED circuit was a short circuit, so common projects now have plans written and checked by hand: two for Onshape, one for KiCad, one for Blender.
+
+**Watching.** Once the person is still, the AI compares a picture from before the step with one from now, names the difference, and only then judges. In Blender it told a scale of 0.000, while the number was still being typed, from the finished 0.050. A table was built and joined in 35 to 47 steps, 8 to 12 of which were noticed without a click on anything Jack pointed at. The last step, choosing a colour, is one the test can't perform.
+
+**Rethinking.** Asked for a new idea, the AI repeats the old one in other words. So it now gives six at once, Jack's code drops any with the same key words as a failed one, and checks again what the idea comes down to on this screen. Five different ideas in a row in 5 of 6 tries; in the sixth it said it had run out.
+
+**Which task is it?** (experiments/s9_known_task.py) With projects at the top of the list, nearly everything became the knob. At the end of the list: 54 of 59 right. Asking for the size of the wish in the same question made it doubt itself (47 of 59), so that is a second question, asked only if none fits.
+
+**The freezes** were the graphics card, not the checkpoints blamed on 24 December. Windows logged nvlddmkm 153 around each, and someone with the same chip, processor and kind of model reports the same (llama.cpp issue 27330). Since "graph replay" is off, at no cost in speed: no such event in more than an hour of tests. Without it, a script froze again.
+
+**A wrong pointer** was found and fixed: in Blender, a misread menu item lost against a box elsewhere with the same words. What has just appeared now always comes first.
+

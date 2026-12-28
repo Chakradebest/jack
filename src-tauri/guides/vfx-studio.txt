@@ -1,0 +1,8 @@
+VFX Studio turns a video into a 3D scene for Blender. Its pages follow the order of the work: Tracking, Scene, Masking, Export.
+Start with footage: New project from footage > choose the video
+Track the camera: Tracking > Track and solve
+Build a 3D model of the place: Scene > Build scene
+Let something stand in front of a 3D object: Masking > click the object in the picture > Use this mask > Propagate
+Send it to Blender: Export > Export
+Install the Blender add-on: Export > Install add-on in Blender
+See the tutorial: Help

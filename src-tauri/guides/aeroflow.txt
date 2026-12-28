@@ -1,0 +1,6 @@
+AeroFlow is a focus timer that feels like a flight. You name a task, choose a destination and a seat, take off, and work while the Earth passes by.
+A session can be a countdown, open-ended, Pomodoro or your own blocks. You choose between your own length and the time the real flight takes.
+Besides Home there are flights with a boarding pass, a live radar of real aircraft, a FlightLog with search, calendar, statistics and export, and Settings.
+In flight you can switch between cameras, a flat map, walking through the cabin and the captain's seat. There is a sound mixer for cabins, weather and noise.
+Real maps and the live radar need Online maps, which is off until you turn it on in Settings. On a slow computer, choose Low under Settings, Earth.
+Themes and app icons are in Settings.

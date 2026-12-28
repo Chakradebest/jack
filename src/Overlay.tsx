@@ -4,7 +4,7 @@ import { engine, type Lesson, type Mark, type Rect, type Settings } from "./engi
 import { jackColours, Pointer } from "./Pointer";
 import { advance, settled, spring } from "./spring";
 
-type State = "gone" | "looking" | "travelling" | "there" | "hit";
+type State = "gone" | "looking" | "travelling" | "there" | "hit" | "note";
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const between = (low: number, v: number, high: number) => Math.max(low, Math.min(v, high));
 
@@ -32,6 +32,7 @@ export default function Overlay() {
     let frame = 0;
     let to: Rect | null = null;
     let demo = 0;
+    let note: Rect | null = null;
 
     const local = (r: Rect) => {
       const scale = devicePixelRatio;
@@ -44,6 +45,12 @@ export default function Overlay() {
 
     /** Puts the outline on the target and the bubble next to it, never on top of it. */
     function place() {
+      if (note) {
+        const app = local(note);
+        const { offsetWidth: w } = bubble.current!;
+        bubble.current!.style.translate = `${between(12, app.x + (app.w - w) / 2, innerWidth - w - 12)}px ${Math.max(12, app.y + app.h * 0.14)}px`;
+        return;
+      }
       if (!goal) return;
       const box = local(goal.rect);
       Object.assign(outline.current!.style, {
@@ -103,14 +110,20 @@ export default function Overlay() {
       switch (news.kind) {
         case "looking":
           goal = null;
+          note = null;
           setHidden(false);
           return setState(visible ? "looking" : "gone");
         case "step":
           setStep(news);
           if (!news.mark) {
+            // Nothing to point at: the words wait at the top of the app itself.
             visible = false;
-            return setState("gone");
+            goal = null;
+            note = news.window ?? null;
+            setState(note ? "note" : "gone");
+            return void requestAnimationFrame(place);
           }
+          note = null;
           // The first time, it comes out of the person's own pointer.
           if (!visible) {
             const at = local({ x: news.from[0], y: news.from[1], w: 0, h: 0 });
@@ -143,6 +156,7 @@ export default function Overlay() {
         default:
           visible = false;
           goal = null;
+          note = null;
           setState("gone");
       }
     }
@@ -179,6 +193,7 @@ export default function Overlay() {
       <div ref={drop} className="drop" data-on={step?.action === "drag" && !!step.to} />
       <Pointer ref={pointer} className="pointer" shape={settings?.pointer_shape} />
       <div ref={bubble} className="bubble" role="status">
+        {step?.part && <p className="bubble-part">Part {step.part.number} of {step.part.total}: {step.part.title}</p>}
         <p className="bubble-say">{step?.say}</p>
         {step?.why && <p className="bubble-why">{step.why}</p>}
         {level === "area" && <p className="bubble-note">It should be around here, but I can’t pick it out exactly.</p>}

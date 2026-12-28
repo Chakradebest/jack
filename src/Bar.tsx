@@ -92,6 +92,8 @@ export default function Bar() {
         if (payload.kind === "ended") return setMode("idle");
         if (payload.kind === "hidden" || payload.kind === "moved" || payload.kind === "hit") return;
         setMode("lesson");
+        // The plan stays readable until the first step is there.
+        if (payload.kind === "looking" && now.current.lesson?.kind === "plan") return;
         if ("step" in payload) setStep(payload.step);
         setLesson(payload);
       }),
@@ -225,9 +227,10 @@ export default function Bar() {
     <div className="bar" data-mode={mode} style={colour}>
       {grip}
       <div ref={words} className="min-w-0 flex-1" role="status">
-        <p className="bar-text" data-long={lesson?.kind === "answer"}>
+        <p className="bar-text" data-long={lesson?.kind === "answer" || lesson?.kind === "plan"}>
           {lesson?.kind === "thinking" && (lesson.searching ? "Looking it up" : "Thinking")}
           {lesson?.kind === "answer" && lesson.say}
+          {lesson?.kind === "plan" && `${lesson.parts.length} parts. ${lesson.facts}`}
           {lesson?.kind === "looking" && `Looking at ${target?.app}`}
           {lesson?.kind === "step" && lesson.say}
           {lesson?.kind === "paused" && "Paused. Nothing is being looked at."}
@@ -236,13 +239,20 @@ export default function Bar() {
           {lesson?.kind === "problem" && lesson.message}
         </p>
         <p className="truncate text-xs text-soft">
-          {lesson?.kind === "step" && lesson.action === "do" ? "Do this in the app, then click Done."
-            : lesson?.kind === "step" && !lesson.mark
-            ? "I can’t find it on screen for certain, so I’m not pointing."
+          {lesson?.kind === "step"
+            ? lesson.part
+              ? `Part ${lesson.part.number} of ${lesson.part.total}: ${lesson.part.title}`
+              : lesson.mark && (lesson.action === "click" || lesson.action === "double-click") ? `Step ${step}: ${goal}`
+              : "Take your time. I’m watching, and go on when it’s done."
             : lesson?.kind === "answer" && lesson.sources.length ? `From ${lesson.sources.join(", ")}`
             : over || lesson?.kind === "thinking" ? goal
             : `Step ${step}: ${goal}`}
         </p>
+        {lesson?.kind === "plan" && (
+          <ol className="plan">
+            {lesson.parts.map((p) => <li key={p}>{p}</li>)}
+          </ol>
+        )}
         {lesson?.kind === "answer" && lesson.next.length > 0 && (
           <p className="mt-2 flex gap-1.5">
             {lesson.next.map((n) => (
@@ -253,8 +263,8 @@ export default function Bar() {
       </div>
       {lesson?.kind === "step" && (
         <>
-          <button className="button send" onClick={() => void engine.tellLesson("next")}>
-            <Check /> Done
+          <button className="icon" aria-label="I’ve done it" title="I’ve done it, go on" onClick={() => void engine.tellLesson("next")}>
+            <Check />
           </button>
           <button className="icon" aria-label="That’s not right" title="That’s not right. Look again" onClick={() => void engine.tellLesson("wrong")}>
             <RotateCcw />

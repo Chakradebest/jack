@@ -3,7 +3,7 @@
 
 use crate::grounding::Candidate;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Route {
     /// A step that starts with a capital is something to click. Any other is a thing to do.
     steps: Vec<String>,
@@ -77,6 +77,11 @@ impl Route {
         (is_name(step) && plain(step) == plain(thing)).then(|| step.clone())
     }
 
+    /// The step in hand.
+    pub fn now(&self) -> Option<String> {
+        self.steps.get(self.at).cloned()
+    }
+
     /// The step in hand is being done another way.
     pub fn pass(&mut self) {
         self.at += 1;
@@ -111,6 +116,16 @@ impl Route {
         Next::Lost
     }
 
+    /// Every step is known, so there is nothing for the model to choose.
+    #[cfg(test)]
+    pub fn is_whole(&self) -> bool {
+        self.ends_at_goal
+    }
+
+    pub fn is_guided(&self) -> bool {
+        !self.guide.is_empty()
+    }
+
     /// Nothing is left, and the last step should have reached the goal.
     pub fn is_complete(&self) -> bool {
         self.ends_at_goal && self.at >= self.steps.len()
@@ -129,6 +144,24 @@ impl Route {
 /// It often writes "Click “Add” in the top bar.", although it was asked for just the name.
 fn just_the_name(step: &str) -> String {
     let step = step.trim().trim_end_matches('.');
+    // "Press the Delete key" is something to do, not a button with that name.
+    const DOING: [&str; 12] = [
+        "Press ",
+        "Right-click ",
+        "Double-click ",
+        "Type ",
+        "Drag ",
+        "Hold ",
+        "Move ",
+        "Scroll ",
+        "Hover ",
+        "Go to ",
+        "Click the ",
+        "Select the ",
+    ];
+    if DOING.iter().any(|d| step.starts_with(d)) {
+        return step[..1].to_lowercase() + &step[1..];
+    }
     let Some(rest) = [
         "click on ",
         "Click on ",
@@ -185,12 +218,6 @@ fn find(name: &str, before: &[Candidate], now: &[Candidate]) -> Option<usize> {
         !same.any(|b| b.rect.contains(place))
     };
     let same = |i: usize| plain(&now[i].name) == wanted;
-    if (0..now.len()).any(same) {
-        return only(&|i| same(i) && new(i))
-            .or_else(|| only(&same).filter(|_| !(0..now.len()).any(|i| same(i) && new(i))))
-            // "Shading" is the tab. "> Shading" is a closed section elsewhere.
-            .or_else(|| only(&|i| now[i].name == name));
-    }
     // "Duplicate Objects Shift D": the shortcut was read along with the name.
     let start = format!("{wanted} ");
     let longer = |i: usize| {
@@ -198,8 +225,17 @@ fn find(name: &str, before: &[Candidate], now: &[Candidate]) -> Option<usize> {
         long.starts_with(&start) && long.len() < start.len() + 14
     };
     // "Quplicate Objects": menus underline a letter, which is then easily misread.
-    only(&|i| new(i) && longer(i))
-        .or_else(|| only(&|i| new(i) && nearly(&plain(&now[i].name), &wanted)))
+    let close = |i: usize| nearly(&plain(&now[i].name), &wanted);
+    // What has just appeared comes first, even if it was misread. This happened in Blender: the
+    // menu's misread item lost against a box with the same words that was there all along.
+    for fits in [&same as &dyn Fn(usize) -> bool, &longer, &close] {
+        if (0..now.len()).any(|i| new(i) && fits(i)) {
+            return only(&|i| new(i) && fits(i))
+                .or_else(|| only(&|i| new(i) && now[i].name == name));
+        }
+    }
+    // "Shading" is the tab. "> Shading" is a closed section elsewhere.
+    only(&same).or_else(|| only(&|i| now[i].name == name))
 }
 
 /// Blender has two menus called "View". The right one is in the row with the most other words
@@ -277,10 +313,22 @@ mod tests {
             "Click \"Mesh\" in the top bar.",
             "Open the Edge menu",
             "click the top face",
+            "Press the Delete key",
+            "Click the orange icon.",
         ];
         let steps = steps.map(String::from);
         let route = Route::from_model(steps.into(), true);
-        assert_eq!(route.steps, ["Add", "Mesh", "Edge", "click the top face"]);
+        assert_eq!(
+            route.steps,
+            [
+                "Add",
+                "Mesh",
+                "Edge",
+                "click the top face",
+                "press the Delete key",
+                "click the orange icon"
+            ]
+        );
     }
 
     #[test]
@@ -334,5 +382,13 @@ mod tests {
         let misread = [thing("Quplicate Objects", 0), thing("Copy Qbjects", 50)];
         assert_eq!(find("Duplicate Objects", &[], &misread), Some(0));
         assert_eq!(find("Fade", &[], &[thing("Face", 0)]), None);
+        // The same words were already in a box elsewhere. The menu is what has just opened.
+        let before = [thing("Object", 0), thing("Duplicate Objects", 400)];
+        let now = [
+            thing("Object", 0),
+            thing("Duplicate Objects", 400),
+            thing("Quplicate Objects", 60),
+        ];
+        assert_eq!(find("Duplicate Objects", &before, &now), Some(2));
     }
 }

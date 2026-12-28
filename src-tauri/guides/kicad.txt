@@ -1,0 +1,40 @@
+KiCad has a project window with one button for each editor. The Schematic Editor is for the circuit drawing. The PCB Editor is for the board.
+The order is always: draw the schematic, give every symbol a footprint, check it, send it to the board, place the parts, draw the outline, route the tracks, fill the ground, check it, export.
+In both editors: M moves, R turns, E opens the properties, V changes the value, Delete removes, Escape stops the tool.
+Useful facts: an LED on 5 V needs about 330 ohm in series. Put a 100 nF capacitor beside every chip's power pin. Tracks of 0.25 mm are fine for signals, 0.5 to 1 mm for power. Boards need a closed outline on Edge.Cuts.
+An LED with a button goes in one line: +5V, button, resistor, LED, GND. Never connect a button straight between +5V and GND, because that is a short circuit.
+New project: File > New Project > choose a name and folder, then save
+Open the circuit drawing: Schematic Editor
+Open the board: PCB Editor
+Add a part to the circuit: Place > Place Symbols > click where it should go > type the part's name in the search box, choose it, then press OK (A)
+Add power or ground: Place > Place Power Symbols > click where it should go > type +5V or GND, choose it, then press OK (P)
+Connect parts with wires: Place > Draw Wires > click one pin, then click the pin it goes to (W)
+Name a wire: Place > Place Net Labels > type the name, then click the wire (L)
+Mark a pin as unused: Place > Place No Connect Flags > click the pin
+Change a value: click the part, then press V and type the value
+Number the parts: Tools > Annotate Schematic > Annotate
+Choose footprints: Tools > Assign Footprints
+Check the circuit: Inspect > Electrical Rules Checker > Run ERC
+Send the circuit to the board: Tools > Update PCB from Schematic > Update PCB (F8)
+Move parts on the board: click a part, press M, move it and click to place it
+Draw the board outline: click the Edge.Cuts layer in the list on the right > Place > Draw Rectangles > click one corner, then the opposite corner
+Draw a track: Route > Route Single Track > click a pad, then click the pad it connects to (X)
+Ground area: Place > Draw Filled Zones > click a corner of the board > choose GND and press OK, then click the other corners and double-click the last one > press B to fill it
+Check the board: Inspect > Design Rules Checker > Run DRC
+See it in 3D: View > 3D Viewer (Alt+3)
+Export for a factory: File > Fabrication Outputs > Gerbers
+Export the drill file: File > Fabrication Outputs > Drill Files (.drl)
+# Make a small board with an LED and a push button
+In one line: +5V, button, 330 ohm resistor, LED, GND. Pressing the button lights the LED. A two pin header brings in the power.
+Start the project: File > New Project > type the name led-button, choose a folder, then press Save
+Place the parts in the circuit: Schematic Editor > Place > Place Symbols > click an empty spot, type SW_Push, choose it and press OK, then click to place it > press A, click to the right, type R, choose the plain resistor and press OK, then place it > press A, click to the right, type LED, choose LED and press OK, then place it > press A, click to the left, type Conn_01x02, choose Conn_01x02_Pin and press OK, then place it
+Add the power symbols: Place > Place Power Symbols > click above the connector, type +5V, choose it and press OK, then place it > press P, click below the LED, type GND, choose it and press OK, then place it > press Escape
+Wire it in one line: Place > Draw Wires > connect connector pin 1 to +5V and to the button > connect the other side of the button to the resistor > connect the other side of the resistor to the long side of the LED, marked A > connect the other side of the LED, marked K, to GND and to connector pin 2 > press Escape
+Set the resistor value: click the resistor, then press V > type 330 and press OK
+Choose the real parts: Tools > Assign Footprints > choose a 6 mm push button, a resistor, a 3 mm LED and a 1x02 pin header, one for each line > press OK
+Check the circuit: Inspect > Electrical Rules Checker > Run ERC > read the list, then close it
+Send it to the board: Tools > Update PCB from Schematic > Update PCB > close the box, then click to drop the parts
+Arrange the parts and draw the outline: drag the parts close together so that the thin lines are short > click the Edge.Cuts layer in the list on the right > Place > Draw Rectangles > click one corner beside the parts, then the opposite corner
+Route the tracks: click the F.Cu layer in the list on the right > Route > Route Single Track > click a pad, then the pad at the other end of its thin line, until no thin lines are left > press Escape
+Check the board: Inspect > Design Rules Checker > Run DRC > read the list, then close it
+Export it for a factory: File > Fabrication Outputs > Gerbers > choose a folder and press Plot

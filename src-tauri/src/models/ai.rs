@@ -98,18 +98,38 @@ impl Ai {
         self.online.is_some()
     }
 
-    /// Asks one question about a picture and gets back data in a fixed shape.
+    /// Asks one question, with or without pictures, and gets back data in a fixed shape.
     pub async fn ask_json<T: DeserializeOwned>(
         &self,
         prompt: &str,
-        picture: Option<&str>,
+        pictures: &[String],
         shape: Value,
     ) -> Result<T, String> {
+        self.ask_shaped(prompt, pictures, shape, 0.0).await
+    }
+
+    /// The same, but free to wander. For ideas, where the most obvious answer is no help.
+    pub async fn brainstorm<T: DeserializeOwned>(
+        &self,
+        prompt: &str,
+        pictures: &[String],
+        shape: Value,
+    ) -> Result<T, String> {
+        self.ask_shaped(prompt, pictures, shape, 0.8).await
+    }
+
+    async fn ask_shaped<T: DeserializeOwned>(
+        &self,
+        prompt: &str,
+        pictures: &[String],
+        shape: Value,
+        temperature: f32,
+    ) -> Result<T, String> {
         let mut content = vec![json!({ "type": "text", "text": prompt })];
-        content.extend(picture.map(show));
+        content.extend(pictures.iter().map(|p| show(p)));
         let messages = vec![json!({ "role": "user", "content": content })];
         let extra = json!({
-            "temperature": 0, "max_tokens": 1500,
+            "temperature": temperature, "max_tokens": 1500,
             "response_format": { "type": "json_schema", "json_schema": { "name": "answer", "schema": shape } }
         });
         if let Some(online) = &self.online {
@@ -249,7 +269,14 @@ impl Service {
             body["top_p"] = json!(0.95);
             // In a lesson the names of buttons must be repeated exactly.
             let chatting = extra.get("response_format").is_none();
-            body["presence_penalty"] = json!(if chatting { 1.5 } else { 0.0 });
+            let ideas = extra["temperature"].as_f64().is_some_and(|t| t > 0.0);
+            body["presence_penalty"] = json!(if chatting {
+                1.5
+            } else if ideas {
+                0.8
+            } else {
+                0.0
+            });
             body["chat_template_kwargs"] = json!({ "enable_thinking": false });
         }
         if let (Some(body), Value::Object(extra)) = (body.as_object_mut(), extra) {

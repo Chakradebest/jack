@@ -34,8 +34,9 @@ export type Mark = { rect: Rect; level: "confirmed" | "likely" | "area" };
 export type Lesson =
   | { kind: "thinking"; searching: boolean }
   | { kind: "answer"; say: string; sources: string[]; next: string[] }
+  | { kind: "plan"; facts: string; parts: string[] }
   | { kind: "looking"; step: number }
-  | { kind: "step"; step: number; say: string; why: string; mark: Mark | null; from: [number, number]; action?: "click" | "double-click" | "drag" | "type" | "do"; to?: Rect | null }
+  | { kind: "step"; step: number; say: string; why: string; mark: Mark | null; from: [number, number]; action?: "click" | "double-click" | "drag" | "type" | "do"; to?: Rect | null; part?: { number: number; total: number; title: string } | null; window?: Rect }
   | { kind: "hit" }
   | { kind: "hidden"; hidden: boolean }
   | { kind: "moved"; mark: Mark }

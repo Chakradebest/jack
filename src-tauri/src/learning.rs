@@ -119,7 +119,7 @@ pub async fn make_course(app: AppHandle, jack: State<'_, Jack>, subject: String)
         "type": "object", "required": ["name", "beginner", "intermediate", "advanced"],
         "properties": { "name": { "type": "string", "maxLength": 40 }, "beginner": lessons, "intermediate": lessons, "advanced": lessons }
     });
-    let outline = ai.ask_json::<Outline>(&prompt, None, shape).await;
+    let outline = ai.ask_json::<Outline>(&prompt, &[], shape).await;
     rest_soon(&app, ai);
     let course = to_course(outline?, jack.store.next_course().map_err(text)?);
     jack.store

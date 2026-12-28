@@ -193,7 +193,7 @@ async fn point_at(ai: &Ai, shot: &Shot, target: &str) -> Option<(i32, i32)> {
         "properties": { "found": {"type": "boolean"}, "x": {"type": "number"}, "y": {"type": "number"} }
     });
     let f: Found = ai
-        .ask_json(&prompt, Some(&shot.png_base64().ok()?), shape)
+        .ask_json(&prompt, &[shot.png_base64().ok()?], shape)
         .await
         .ok()?;
     let inside = (0.0..=1000.0).contains(&f.x) && (0.0..=1000.0).contains(&f.y);
@@ -238,12 +238,17 @@ pub async fn locate(
     }
     // 2. Something without words, such as an icon. Look, then zoom in and look again:
     // the two answers must agree. Sight alone is rough, so only the area is shown.
-    if step.looks.trim().is_empty() {
+    by_sight(ai, window, shot, step.looks).await
+}
+
+/// Finds something that has no name to read, such as an icon or a line in a drawing.
+pub async fn by_sight(ai: &Ai, window: isize, shot: &Shot, looks: &str) -> Option<Mark> {
+    if looks.trim().is_empty() {
         return None;
     }
-    let first = point_at(ai, shot, step.looks).await?;
+    let first = point_at(ai, shot, looks).await?;
     let area = Rect::around(first, 640, 400).clipped(shot.bounds());
-    let second = point_at(ai, &shot.crop(area).doubled(), step.looks).await?;
+    let second = point_at(ai, &shot.crop(area).doubled(), looks).await?;
     let second = (area.x + second.0 / 2, area.y + second.1 / 2);
     if (first.0 - second.0).abs() > 70 || (first.1 - second.1).abs() > 50 {
         return None;

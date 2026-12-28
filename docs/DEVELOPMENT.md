@@ -19,7 +19,10 @@ Where each part stands, and how to work on it. For what Jack is, see the [README
 | Freeing the graphics card after each use | Tested |
 | Online AI, Gemini voice, ElevenLabs voice | Built; not tested, because that needs your keys |
 | Pause, moving windows, several monitors | Built; not tested |
-| Built-in guides for nine apps | Tested in Blender; first steps in Windows Settings; the other seven untested |
+| Planning whole projects, part by part | Tested: a table built from start to joined in real Blender. For Onshape only the plan and the first step, on a page of our own |
+| Noticing by itself that a step is done | Tested in Blender with drawing, typing and shortcuts. On Mac and Linux it looks every 2 seconds, not tested |
+| Never repeating what failed | Tested in Blender |
+| Built-in guides for 14 apps | Tested in Blender; first steps in Windows Settings; KiCad's names checked against KiCad 10; the others untested |
 | Learn: courses with progress, for six apps or any subject | Tested |
 | Memory: remember, change, copy, forget | Tested |
 | Opening apps by name, and adding your own app guides | Tested; guides only with a made-up app |
@@ -42,7 +45,7 @@ This repository is the one source. A PC holds only a small copy of it (a few MB)
 | Work on Jack with live updates | `npm run tauri dev` |
 | Test the interface | `npm test` |
 | Test the engine | `cargo test`, inside `src-tauri` |
-| Test the whole app | `npx tauri build --debug --no-bundle`, then `node tests/app.mjs`, `learn.mjs`, `dock.mjs`, `brain.mjs`, `lesson.mjs` or `blender.mjs`, one at a time |
+| Test the whole app | `npx tauri build --debug --no-bundle`, then `node tests/app.mjs`, `learn.mjs`, `dock.mjs`, `brain.mjs`, `lesson.mjs`, `blender.mjs`, `project.mjs`, `rethink.mjs` or `website.mjs`, one at a time. They run beside your own Jack, but their windows do appear on the screen |
 
 The whole-app tests need the AI and voice files in `models/`. On this PC, link them from the installed app, which takes no extra space: in Git Bash, `mkdir -p models && cp -rl "versions/Jack app/models/ai" "versions/Jack app/models/voice" models/`. Delete `models/` again afterwards; the app keeps its files. They are too large for Git, about 11 GB, and Jack downloads them itself from pinned addresses, checking each file's fingerprint: see `src-tauri/src/setup.rs`.
 

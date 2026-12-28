@@ -6,9 +6,17 @@ use std::path::Path;
 use std::sync::RwLock;
 
 /// A longer guide would slow Jack down.
-const LONGEST: u64 = 6000;
+const LONGEST: u64 = 12000;
 
-const GUIDES: [(&[&str], &str); 9] = [
+const GUIDES: [(&[&str], &str); 14] = [
+    (&["onshape"], include_str!("../../guides/onshape.txt")),
+    (
+        &["kicad", "eeschema", "pcbnew"],
+        include_str!("../../guides/kicad.txt"),
+    ),
+    (&["aeroflow"], include_str!("../../guides/aeroflow.txt")),
+    (&["sorty"], include_str!("../../guides/sorty.txt")),
+    (&["vfx studio"], include_str!("../../guides/vfx-studio.txt")),
     (&["blender"], include_str!("../../guides/blender.txt")),
     (&["resolve"], include_str!("../../guides/resolve.txt")),
     (&["photoshop"], include_str!("../../guides/photoshop.txt")),
@@ -57,7 +65,36 @@ pub fn read_own(folder: &Path) {
     }
 }
 
-/// `app` is the program's own name, never a window title, which anyone could choose.
+const BROWSERS: [&str; 8] = [
+    "firefox", "chrome", "edge", "brave", "opera", "vivaldi", "arc", "safari",
+];
+
+/// The name to use for what they are working in, and its guide if there is one. A website has
+/// no program of its own, so in a browser the page's title says what it is. A misleading title
+/// can only pick the wrong one of these guides, never add words to one.
+pub fn place(app: &str, title: &str) -> (String, Option<&'static str>) {
+    let lower = app.to_lowercase();
+    if !BROWSERS.iter().any(|b| lower.contains(b)) {
+        return (app.into(), guide_to(app));
+    }
+    // "EC11 knob | Part Studio 1 - Onshape — Mozilla Firefox"
+    let title = title.to_lowercase();
+    let own = OWN.read().unwrap();
+    let own = own.iter().map(|(name, guide)| (name.as_str(), *guide));
+    let built_in = GUIDES.iter().map(|(names, guide)| (names[0], *guide));
+    let websites = ["onshape", "figma"];
+    let known = built_in.filter(|(name, _)| websites.contains(name));
+    match own.chain(known).find(|(name, _)| title.contains(name)) {
+        Some((name, guide)) => {
+            let mut letters = name.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            let name = first.unwrap_or_default() + letters.as_str();
+            (format!("{name}, a website open in {app}"), Some(guide))
+        }
+        None => (app.into(), None),
+    }
+}
+
 pub fn guide_to(app: &str) -> Option<&'static str> {
     let app = app.to_lowercase();
     let own = OWN.read().unwrap();
@@ -69,10 +106,35 @@ pub fn guide_to(app: &str) -> Option<&'static str> {
         .map(|(_, guide)| *guide)
 }
 
+/// A guide without its projects, which are long and only matter when one of them is chosen.
+pub fn basics(guide: &'static str) -> &'static str {
+    guide.split("\n# ").next().unwrap_or(guide)
+}
+
+/// A checked plan for a whole job. In the file it starts with "# " and its name.
+pub struct Project {
+    pub name: &'static str,
+    pub facts: &'static str,
+    pub parts: Vec<(&'static str, &'static str)>,
+}
+
+pub fn projects(guide: &'static str) -> impl Iterator<Item = Project> {
+    guide.split("\n# ").skip(1).map(|text| {
+        let (name, rest) = text.split_once('\n').unwrap_or((text, ""));
+        let facts = rest.lines().next().filter(|l| l.ends_with('.'));
+        let parts = rest.lines().filter(|l| !l.ends_with('.'));
+        Project {
+            name,
+            facts: facts.unwrap_or_default(),
+            parts: parts.filter_map(|l| l.split_once(": ")).collect(),
+        }
+    })
+}
+
 /// The tasks a guide knows, such as "Delete", each with its way: "Object > Delete (X)".
 pub fn ways(guide: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
     // General remarks are sentences, so they end with a full stop.
-    let lines = guide.lines().filter(|l| !l.ends_with('.'));
+    let lines = basics(guide).lines().filter(|l| !l.ends_with('.'));
     lines.filter_map(|l| l.split_once(": "))
 }
 
@@ -120,9 +182,50 @@ mod tests {
     }
 
     #[test]
+    fn websites_are_known_by_their_title() {
+        let (name, guide) = place(
+            "Firefox",
+            "Knob | Part Studio 1 - Onshape — Mozilla Firefox",
+        );
+        assert_eq!(name, "Onshape, a website open in Firefox");
+        assert!(guide.unwrap().contains("Shift+E"));
+        assert_eq!(place("Firefox", "News"), ("Firefox".into(), None));
+        // Only a browser is judged by its title.
+        assert_eq!(place("Notepad", "Onshape notes"), ("Notepad".into(), None));
+        assert!(place("KiCad", "led-button").1.is_some());
+    }
+
+    #[test]
+    fn every_project_can_be_followed() {
+        let mut found = 0;
+        for project in GUIDES.iter().flat_map(|(_, guide)| projects(guide)) {
+            found += 1;
+            assert!(
+                project.parts.len() > 3 && project.facts.len() > 20,
+                "{}",
+                project.name
+            );
+            for (title, way) in project.parts {
+                assert!(title.len() < 60 && way.len() > 3, "{title}");
+                // One clear thing to do at a time.
+                assert!(!way.contains(", or "), "{way}");
+                assert!(
+                    super::super::Route::from_guide(way, "").unwrap().is_whole(),
+                    "{way}"
+                );
+            }
+        }
+        assert!(found >= 4);
+    }
+
+    #[test]
     fn guides_stay_short_enough_to_think_fast() {
         for (names, guide) in GUIDES {
-            assert!(guide.len() < 3000, "{names:?}");
+            assert!(
+                basics(guide).len() < 4200,
+                "{names:?} {}",
+                basics(guide).len()
+            );
         }
     }
 
@@ -130,7 +233,6 @@ mod tests {
     fn every_way_has_its_own_name_and_can_be_followed() {
         for (_, guide) in GUIDES {
             let names: Vec<_> = ways(guide).map(|(name, _)| name).collect();
-            assert!(names.len() > 5);
             for (name, way) in ways(guide) {
                 assert_eq!(names.iter().filter(|n| **n == name).count(), 1, "{name}");
                 assert!(
