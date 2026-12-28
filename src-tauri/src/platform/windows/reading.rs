@@ -6,6 +6,7 @@ use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 
+use crate::grounding::is_address_bar;
 use crate::grounding::{Candidate, Rect};
 use crate::screen::Shot;
 
@@ -107,4 +108,36 @@ fn read(shot: &Shot) -> windows::core::Result<Vec<(String, Rect)>> {
         }
     }
     Ok(found)
+}
+
+/// The site that is open in a browser, such as "cad.onshape.com". Only its name, never the page.
+pub fn website(window: isize) -> Option<String> {
+    use uiautomation::controls::ControlType as T;
+    let ui = UIAutomation::new().ok()?;
+    let ask = ui.create_cache_request().ok()?;
+    for property in [
+        UIProperty::Name,
+        UIProperty::ControlType,
+        UIProperty::ValueValue,
+    ] {
+        ask.add_property(property).ok()?;
+    }
+    let root = ui.element_from_handle(Handle::from(window)).ok()?;
+    let all = root
+        .find_all_build_cache(
+            TreeScope::Subtree,
+            &ui.get_control_view_condition().ok()?,
+            &ask,
+        )
+        .ok()?;
+    all.iter()
+        .filter(|e| {
+            let kind = e.get_cached_control_type();
+            let name = e.get_cached_name().unwrap_or_default();
+            kind.is_ok_and(|k| matches!(k, T::Edit | T::ComboBox)) && is_address_bar(&name)
+        })
+        .find_map(|e| {
+            let address = e.get_cached_property_value(UIProperty::ValueValue).ok()?;
+            crate::grounding::site_in(&address.get_string().ok()?)
+        })
 }

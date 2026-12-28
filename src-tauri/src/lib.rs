@@ -528,10 +528,9 @@ fn summon(app: &AppHandle) {
 #[tauri::command]
 fn current_app(jack: State<'_, Jack>) -> Reply<Option<WindowInfo>> {
     let block_list = read_settings(&jack.store)?.get("block_list").to_string();
-    Ok(screen::info(
-        jack.last_app.load(Ordering::Relaxed),
-        &block_list,
-    ))
+    let last = screen::info(jack.last_app.load(Ordering::Relaxed), &block_list);
+    // Right after Jack has started, nobody has switched apps yet. Then it is the front one.
+    Ok(last.or_else(|| screen::list(&block_list).ok()?.into_iter().next()))
 }
 
 /// Asking is the permission to look at the app in front, until Jack has answered or the
@@ -572,6 +571,9 @@ fn open_guides(app: AppHandle) -> Reply<()> {
     Ok(())
 }
 
+/// About ten pages of text, or an hour of talking.
+const LONGEST_WISH: usize = 24_000;
+
 /// Answers or teaches. `lesson` is the course and lesson to tick off once the goal is reached.
 fn begin(
     app: AppHandle,
@@ -581,8 +583,11 @@ fn begin(
     lesson: Option<(String, String)>,
 ) -> Reply<()> {
     let goal = goal.trim().to_string();
-    if goal.is_empty() || goal.len() > 500 {
-        return Err("Ask in a sentence or two.".into());
+    if goal.is_empty() || goal.len() > LONGEST_WISH {
+        return Err(
+            "That is more than I can take in at once. Tell me the first part, then the rest."
+                .into(),
+        );
     }
     let options = read_settings(&jack.store)?;
     let info = match window {
@@ -597,7 +602,10 @@ fn begin(
     }
     let name = info.as_ref().map(|i| i.app.clone()).unwrap_or_default();
     let title = info.as_ref().map(|i| i.title.as_str()).unwrap_or_default();
-    let (place, known) = guide::place(&name, title);
+    let site = window
+        .filter(|_| guide::is_browser(&name))
+        .and_then(|w| platform::website(w as isize));
+    let (place, known) = guide::place(&name, title, site.as_deref());
     let web = options.on("web");
     let what = if name.is_empty() {
         "Answered a question".into()

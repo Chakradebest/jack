@@ -113,7 +113,35 @@ pub fn candidates(window: isize, shot: &Shot) -> Vec<Candidate> {
             });
         }
     }
+    // In a browser only the page counts. Its own menus, such as File and Tools, are never what
+    // someone using a website is looking for.
+    let bar = all.iter().find(|c| c.reported && is_address_bar(&c.name));
+    if let Some(top) = bar.map(|c| c.rect.y + c.rect.h) {
+        all.retain(|c| c.rect.center().1 > top);
+    }
     all
+}
+
+/// What Firefox, Chrome, Edge and others call the box with the address in it.
+pub fn is_address_bar(name: &str) -> bool {
+    let name = name.to_lowercase();
+    [
+        "enter address",
+        "address and search bar",
+        "address field",
+        "address bar",
+    ]
+    .iter()
+    .any(|n| name.contains(n))
+}
+
+/// "https://cad.onshape.com/documents/1a2b" gives "cad.onshape.com".
+pub fn site_in(address: &str) -> Option<String> {
+    let address = address.trim();
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let site = rest.split(['/', '?', '#', ':']).next()?.to_lowercase();
+    let whole = site.contains('.') && !site.contains(char::is_whitespace);
+    whole.then(|| site.trim_start_matches("www.").to_string())
 }
 
 /// Joins words that sit close together on one line, such as "Add" "to" "timeline".
@@ -292,6 +320,24 @@ pub struct Step<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn knows_the_site_but_nothing_more() {
+        for (address, site) in [
+            (
+                "https://cad.onshape.com/documents/1a2b/w/3c?x=1",
+                Some("cad.onshape.com"),
+            ),
+            ("cad.onshape.com/documents", Some("cad.onshape.com")),
+            ("www.figma.com", Some("figma.com")),
+            ("how to make a knob", None),
+            ("", None),
+        ] {
+            assert_eq!(site_in(address).as_deref(), site, "{address}");
+        }
+        assert!(is_address_bar("Search with Google or enter address"));
+        assert!(!is_address_bar("Filter by name or type"));
+    }
+
     fn thing(name: &str, x: i32) -> Candidate {
         Candidate {
             name: name.into(),
@@ -423,6 +469,7 @@ mod tests {
                 shot.h,
                 began.elapsed()
             );
+            println!("  site: {:?}", crate::platform::website(w.id as isize));
             for (i, c) in all.iter().enumerate() {
                 println!("  {i}: {} \"{}\" {},{}", c.kind, c.name, c.rect.x, c.rect.y);
             }

@@ -21,12 +21,24 @@ use crate::voice::{file, model, models};
 
 /// What all the speech models expect: 16,000 samples a second.
 const RATE: i32 = 16_000;
-/// "Hey Jack", spelled in the pieces the detector knows. A higher first number makes
-/// it easier to trigger; a higher second number makes it stricter.
-/// Long enough to think in the middle of a sentence.
-const QUIET_ENDS_IT: Duration = Duration::from_millis(1900);
+/// How long a pause may be before Jack takes it as the end. "Add a title" should start at once,
+/// but someone who is explaining something stops to think, and longer the longer it gets.
+fn patience(samples: usize) -> Duration {
+    Duration::from_millis(match samples as f32 / RATE as f32 {
+        ..4.5 => 1900,
+        ..12.0 => 3000,
+        _ => 4500,
+    })
+}
+
 const GIVE_UP: Duration = Duration::from_secs(8);
-const LONGEST: Duration = Duration::from_secs(45);
+/// Only so that a forgotten microphone doesn't stay open for ever.
+const LONGEST: Duration = Duration::from_secs(60 * 60);
+/// What they say is turned into text stretch by stretch, while they go on. The reader gives up
+/// after the first long pause in a recording and drops the rest, so it never gets one: a
+/// stretch ends in a pause, or at the latest after this much.
+const LONGEST_PIECE: usize = RATE as usize * 24;
+const PAUSE: Duration = Duration::from_millis(450);
 /// Free the reader's memory after this long without speech.
 const REST_AFTER: Duration = Duration::from_secs(300);
 /// How much sound to keep from before "Hey Jack" was recognised. People don't pause after
@@ -68,7 +80,13 @@ pub struct Switches {
 /// One thing the person is saying, from start to end.
 struct Turn {
     held: bool,
+    /// What hasn't been turned into text yet.
     sound: Vec<f32>,
+    /// The text so far, and how many samples it came from.
+    words: String,
+    heard: usize,
+    /// There is a voice in what hasn't been turned into text yet.
+    voiced: bool,
     began: Instant,
     last_voice: Option<Instant>,
     /// They said only "Hey Jack" and then paused, so Jack is still waiting for the rest.
@@ -229,15 +247,22 @@ impl<F: Fn(News)> Ears<F> {
         turn.sound.extend_from_slice(samples);
         if speaking {
             turn.last_voice = Some(Instant::now());
+            turn.voiced = true;
         }
+        let patience = patience(turn.heard + turn.sound.len());
         let finished = turn.held && !holding
-            || !turn.held && turn.last_voice.is_some_and(|t| t.elapsed() > QUIET_ENDS_IT)
+            || !turn.held && turn.last_voice.is_some_and(|t| t.elapsed() > patience)
             || turn.began.elapsed() > LONGEST;
         let nothing = !turn.held && turn.last_voice.is_none() && turn.began.elapsed() > GIVE_UP;
         if finished {
             self.finish();
         } else if nothing {
             self.turn = None;
+        } else if turn.voiced
+            && (turn.sound.len() > LONGEST_PIECE
+                || turn.last_voice.is_some_and(|t| t.elapsed() > PAUSE))
+        {
+            self.read_piece();
         } else if !samples.is_empty() {
             let loud = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
             (self.tell)(News::Level((loud.sqrt() * 8.0).min(1.0)));
@@ -248,14 +273,33 @@ impl<F: Fn(News)> Ears<F> {
         if let Some(v) = &self.voice_check {
             v.reset();
         }
+        let voiced = !already.is_empty();
         self.turn = Some(Turn {
             held,
             last_voice: (!already.is_empty()).then(Instant::now),
             sound: already,
+            words: String::new(),
+            heard: 0,
+            voiced,
             began: Instant::now(),
             waited: false,
         });
         self.set(State::Listening);
+    }
+
+    /// Turns what was said so far into text. Sound that comes in meanwhile waits its turn.
+    fn read_piece(&mut self) {
+        let Some(turn) = &mut self.turn else { return };
+        let sound = std::mem::take(&mut turn.sound);
+        let reading = Instant::now();
+        let text = self.read(&sound);
+        if let Some(turn) = &mut self.turn {
+            turn.heard += sound.len();
+            turn.voiced = false;
+            // Reading takes a moment, and seconds the first time. That is not their silence.
+            turn.last_voice = turn.last_voice.map(|t| t + reading.elapsed());
+            turn.words = format!("{} {}", turn.words, text.trim()).trim().to_string();
+        }
     }
 
     fn finish(&mut self) {
@@ -267,7 +311,11 @@ impl<F: Fn(News)> Ears<F> {
             return;
         }
         self.set(State::Understanding);
-        let text = self.read(&turn.sound);
+        let mut text = turn.words;
+        if turn.voiced {
+            let rest = self.read(&turn.sound);
+            text = format!("{text} {}", rest.trim()).trim().to_string();
+        }
         let words = if turn.held {
             text
         } else {
@@ -645,6 +693,75 @@ mod tests {
             }
         }
         println!("of {all}: detector {detector}, reader {reader}, both, as Jack needs: {both}, either {either}");
+    }
+
+    /// Someone talks for over a minute, with pauses to think, and every part must arrive.
+    /// Run with: cargo test long_talk -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn long_talk() {
+        let voice = crate::voice::Kokoro::load(0, None).unwrap();
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let to = heard.clone();
+        let mut ears = Ears::new(Arc::default(), move |news| {
+            if let News::Heard(words) = news {
+                to.lock().unwrap().push(words);
+            }
+        });
+        assert!(ears.load(false));
+        let parts = [
+            "I want to make a knob for a rotary encoder.",
+            "It should be about twenty millimetres wide, and I want it to feel nice when I turn it.",
+            "The encoder has a shaft with a flat side, so the hole has to match that.",
+            "I will print it on my own printer, in black plastic, and glue nothing.",
+            "On the top there should be a small line, so that I can see where it points.",
+            "Then I need a plate below it, with four holes for small screws in the corners.",
+            "The plate must fit into a box that I already have, which is sixty millimetres wide.",
+            "I have never used this program before, so please explain every step slowly.",
+            "If something goes wrong, tell me how to undo it, because I always forget.",
+            "After that I want to export it, and the last word of all this is pineapple.",
+        ];
+        // As fast as a microphone would bring it, because pauses are measured in real time.
+        let mut seconds = 0.0;
+        ears.begin(false, Vec::new());
+        for part in parts {
+            let mut sound = spoken(&voice, 16, part);
+            sound.extend(vec![0.0; RATE as usize * 6 / 10]);
+            seconds += sound.len() as f32 / RATE as f32;
+            for piece in sound.chunks(1_600) {
+                std::thread::sleep(Duration::from_millis(100));
+                ears.hear(piece, false);
+            }
+        }
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(100));
+            ears.hear(&[0.0; 1_600], false);
+        }
+        let heard = heard.lock().unwrap();
+        println!(
+            "{seconds:.0} s of talking came out as {} text(s):\n{}",
+            heard.len(),
+            heard.join("\n---\n")
+        );
+        assert_eq!(heard.len(), 1);
+        let all = heard[0].to_lowercase();
+        for word in [
+            "knob",
+            "twenty|20",
+            "flat",
+            "glue",
+            "line",
+            "screws",
+            "sixty|60",
+            "slowly",
+            "undo",
+            "pineapple",
+        ] {
+            assert!(
+                word.split('|').any(|w| all.contains(w)),
+                "{word} is missing"
+            );
+        }
     }
 
     /// Needs the speech files, not a microphone.

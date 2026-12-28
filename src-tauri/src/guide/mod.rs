@@ -7,7 +7,7 @@ mod project;
 mod route;
 #[cfg(test)]
 pub use known::knows;
-pub use known::{place, read_own};
+pub use known::{is_browser, place, read_own};
 use project::{Failed, Project, Verdict};
 use route::Next;
 pub use route::Route;

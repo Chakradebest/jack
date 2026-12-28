@@ -69,30 +69,37 @@ const BROWSERS: [&str; 8] = [
     "firefox", "chrome", "edge", "brave", "opera", "vivaldi", "arc", "safari",
 ];
 
-/// The name to use for what they are working in, and its guide if there is one. A website has
-/// no program of its own, so in a browser the page's title says what it is. A misleading title
-/// can only pick the wrong one of these guides, never add words to one.
-pub fn place(app: &str, title: &str) -> (String, Option<&'static str>) {
-    let lower = app.to_lowercase();
-    if !BROWSERS.iter().any(|b| lower.contains(b)) {
+/// Is this a web browser? Then the site matters, not the program.
+pub fn is_browser(app: &str) -> bool {
+    let app = app.to_lowercase();
+    BROWSERS.iter().any(|b| app.contains(b))
+}
+
+/// The name to use for what they are working in, and its guide if there is one. In a browser
+/// that is the site, or what the page's title gives away where the site isn't known. A
+/// misleading title can only pick the wrong one of these guides, never add words to one.
+pub fn place(app: &str, title: &str, site: Option<&str>) -> (String, Option<&'static str>) {
+    if !is_browser(app) {
         return (app.into(), guide_to(app));
     }
-    // "EC11 knob | Part Studio 1 - Onshape — Mozilla Firefox"
+    // Onshape's own titles never say Onshape: "Knob | Part Studio 1 — Mozilla Firefox".
+    const WEBSITES: [(&str, &[&str]); 2] = [
+        ("Onshape", &["onshape", "| part studio", "| assembly"]),
+        ("Figma", &["figma"]),
+    ];
     let title = title.to_lowercase();
-    let own = OWN.read().unwrap();
-    let own = own.iter().map(|(name, guide)| (name.as_str(), *guide));
-    let built_in = GUIDES.iter().map(|(names, guide)| (names[0], *guide));
-    let websites = ["onshape", "figma"];
-    let known = built_in.filter(|(name, _)| websites.contains(name));
-    match own.chain(known).find(|(name, _)| title.contains(name)) {
-        Some((name, guide)) => {
-            let mut letters = name.chars();
-            let first = letters.next().map(|c| c.to_uppercase().to_string());
-            let name = first.unwrap_or_default() + letters.as_str();
-            (format!("{name}, a website open in {app}"), Some(guide))
-        }
-        None => (app.into(), None),
+    let known = WEBSITES.iter().find(|(name, signs)| match site {
+        Some(site) => site.contains(&name.to_lowercase()),
+        None => signs.iter().any(|s| title.contains(s)),
+    });
+    if let Some((name, _)) = known {
+        return (format!("{name}, a website open in {app}"), guide_to(name));
     }
+    let own = OWN.read().unwrap();
+    let place = site.unwrap_or(&title);
+    let guide = own.iter().find(|(name, _)| place.contains(name.as_str()));
+    let name = site.map_or(app.into(), |s| format!("{s}, a website open in {app}"));
+    (name, guide.map(|(_, guide)| *guide))
 }
 
 pub fn guide_to(app: &str) -> Option<&'static str> {
@@ -183,16 +190,27 @@ mod tests {
 
     #[test]
     fn websites_are_known_by_their_title() {
-        let (name, guide) = place(
-            "Firefox",
-            "Knob | Part Studio 1 - Onshape — Mozilla Firefox",
+        // A real title from Onshape, which doesn't say so.
+        let title = "EC 11 knob | Part Studio 1 — Mozilla Firefox";
+        let onshape = "Onshape, a website open in Firefox";
+        for (title, site) in [(title, None), ("anything", Some("cad.onshape.com"))] {
+            let (name, guide) = place("Firefox", title, site);
+            assert_eq!(name, onshape);
+            assert!(guide.unwrap().contains("Shift+E"));
+        }
+        // The site is right, whatever the title says.
+        let (name, guide) = place("Firefox", "Onshape review", Some("news.com"));
+        assert_eq!(
+            (name.as_str(), guide),
+            ("news.com, a website open in Firefox", None)
         );
-        assert_eq!(name, "Onshape, a website open in Firefox");
-        assert!(guide.unwrap().contains("Shift+E"));
-        assert_eq!(place("Firefox", "News"), ("Firefox".into(), None));
+        assert_eq!(place("Firefox", "News", None), ("Firefox".into(), None));
         // Only a browser is judged by its title.
-        assert_eq!(place("Notepad", "Onshape notes"), ("Notepad".into(), None));
-        assert!(place("KiCad", "led-button").1.is_some());
+        assert_eq!(
+            place("Notepad", "Onshape notes", None),
+            ("Notepad".into(), None)
+        );
+        assert!(place("KiCad", "led-button", None).1.is_some());
     }
 
     #[test]

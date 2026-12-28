@@ -229,3 +229,8 @@ pub fn screen_is_taken() -> bool {
 pub fn idle() -> Option<Duration> {
     None
 }
+
+/// Only Windows lets Jack ask a browser which site is open. Elsewhere the title has to do.
+pub fn website(_: isize) -> Option<String> {
+    None
+}

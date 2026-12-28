@@ -204,7 +204,7 @@ export default function Bar() {
           aria-label="Ask Jack"
           placeholder="Ask Jack anything"
           title={target ? `Jack can look at ${target.app} to help` : undefined}
-          maxLength={500}
+          maxLength={24000}
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
         />
