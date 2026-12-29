@@ -105,7 +105,9 @@ impl Route {
             };
         }
         // Some steps are only there sometimes, such as "New", so the one after will do too.
-        let later = self.steps.get(self.at + 1).filter(|s| is_name(s));
+        // Never at the very start: if a way doesn't begin here, it isn't the right one.
+        let later = self.steps.get(self.at + 1);
+        let later = later.filter(|s| self.at > 0 && is_name(s));
         for (skipped, step) in [Some(step), later].into_iter().flatten().enumerate() {
             if let Some(i) = find(step, before, now).or_else(|| among(step, self.guide, now)) {
                 let name = step.clone();
@@ -329,6 +331,16 @@ mod tests {
                 "click the orange icon"
             ]
         );
+    }
+
+    /// This happened in Blender: "Edit Mode" wasn't there, so it went on with "Object Mode",
+    /// which was, and called a job done that had not begun.
+    #[test]
+    fn a_way_never_starts_in_the_middle() {
+        let mut route = Route::from_guide("Edit Mode > Object Mode (Tab)", "").unwrap();
+        let now = [thing("Object Mode", 0), thing("Object", 50)];
+        assert_eq!(route.next(&[], &now), Next::Lost);
+        assert!(!route.is_complete());
     }
 
     #[test]
