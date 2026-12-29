@@ -21,6 +21,10 @@ use crate::voice::{file, model, models};
 
 /// What all the speech models expect: 16,000 samples a second.
 const RATE: i32 = 16_000;
+fn length(samples: usize) -> Duration {
+    Duration::from_secs_f32(samples as f32 / RATE as f32)
+}
+
 /// How long a pause may be before Jack takes it as the end. "Add a title" should start at once,
 /// but someone who is explaining something stops to think, and longer the longer it gets.
 fn patience(samples: usize) -> Duration {
@@ -88,7 +92,9 @@ struct Turn {
     /// There is a voice in what hasn't been turned into text yet.
     voiced: bool,
     began: Instant,
-    last_voice: Option<Instant>,
+    /// Samples since the last voice, or `None` if there was none yet. Counted in the sound itself:
+    /// a clock would run on while Jack is busy reading, and take that for their silence.
+    silence: Option<usize>,
     /// They said only "Hey Jack" and then paused, so Jack is still waiting for the rest.
     waited: bool,
 }
@@ -246,22 +252,23 @@ impl<F: Fn(News)> Ears<F> {
         let Some(turn) = &mut self.turn else { return };
         turn.sound.extend_from_slice(samples);
         if speaking {
-            turn.last_voice = Some(Instant::now());
+            turn.silence = Some(0);
             turn.voiced = true;
+        } else if let Some(silence) = &mut turn.silence {
+            // Nothing at all from the microphone for a tenth of a second is silence too.
+            *silence += samples.len().max(RATE as usize / 10);
         }
-        let patience = patience(turn.heard + turn.sound.len());
+        let so_far = turn.heard + turn.sound.len();
+        let paused = |least: Duration| turn.silence.is_some_and(|s| length(s) > least);
         let finished = turn.held && !holding
-            || !turn.held && turn.last_voice.is_some_and(|t| t.elapsed() > patience)
-            || turn.began.elapsed() > LONGEST;
-        let nothing = !turn.held && turn.last_voice.is_none() && turn.began.elapsed() > GIVE_UP;
+            || !turn.held && paused(patience(so_far))
+            || length(so_far) > LONGEST;
+        let nothing = !turn.held && turn.silence.is_none() && length(so_far) > GIVE_UP;
         if finished {
             self.finish();
         } else if nothing {
             self.turn = None;
-        } else if turn.voiced
-            && (turn.sound.len() > LONGEST_PIECE
-                || turn.last_voice.is_some_and(|t| t.elapsed() > PAUSE))
-        {
+        } else if turn.voiced && (turn.sound.len() > LONGEST_PIECE || paused(PAUSE)) {
             self.read_piece();
         } else if !samples.is_empty() {
             let loud = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
@@ -276,7 +283,7 @@ impl<F: Fn(News)> Ears<F> {
         let voiced = !already.is_empty();
         self.turn = Some(Turn {
             held,
-            last_voice: (!already.is_empty()).then(Instant::now),
+            silence: voiced.then_some(0),
             sound: already,
             words: String::new(),
             heard: 0,
@@ -291,13 +298,10 @@ impl<F: Fn(News)> Ears<F> {
     fn read_piece(&mut self) {
         let Some(turn) = &mut self.turn else { return };
         let sound = std::mem::take(&mut turn.sound);
-        let reading = Instant::now();
+        turn.heard += sound.len();
+        turn.voiced = false;
         let text = self.read(&sound);
         if let Some(turn) = &mut self.turn {
-            turn.heard += sound.len();
-            turn.voiced = false;
-            // Reading takes a moment, and seconds the first time. That is not their silence.
-            turn.last_voice = turn.last_voice.map(|t| t + reading.elapsed());
             turn.words = format!("{} {}", turn.words, text.trim()).trim().to_string();
         }
     }
@@ -305,8 +309,7 @@ impl<F: Fn(News)> Ears<F> {
     fn finish(&mut self) {
         let Some(turn) = self.turn.take() else { return };
         // A quick tap of the key means "let me type".
-        if turn.held && turn.began.elapsed() < Duration::from_millis(350)
-            || turn.last_voice.is_none()
+        if turn.held && turn.began.elapsed() < Duration::from_millis(350) || turn.silence.is_none()
         {
             return;
         }
@@ -721,22 +724,15 @@ mod tests {
             "If something goes wrong, tell me how to undo it, because I always forget.",
             "After that I want to export it, and the last word of all this is pineapple.",
         ];
-        // As fast as a microphone would bring it, because pauses are measured in real time.
         let mut seconds = 0.0;
         ears.begin(false, Vec::new());
         for part in parts {
             let mut sound = spoken(&voice, 16, part);
             sound.extend(vec![0.0; RATE as usize * 6 / 10]);
             seconds += sound.len() as f32 / RATE as f32;
-            for piece in sound.chunks(1_600) {
-                std::thread::sleep(Duration::from_millis(100));
-                ears.hear(piece, false);
-            }
+            sound.chunks(1_600).for_each(|c| ears.hear(c, false));
         }
-        for _ in 0..60 {
-            std::thread::sleep(Duration::from_millis(100));
-            ears.hear(&[0.0; 1_600], false);
-        }
+        (0..60).for_each(|_| ears.hear(&[0.0; 1_600], false));
         let heard = heard.lock().unwrap();
         println!(
             "{seconds:.0} s of talking came out as {} text(s):\n{}",
