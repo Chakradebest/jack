@@ -54,6 +54,8 @@ struct Jack {
     /// At most one picture, held only until it is sent or removed.
     picture: Mutex<Option<Picture>>,
     stop: watch::Sender<u64>,
+    /// Counts what they asked for, so that a new wish ends the one before.
+    wishes: watch::Sender<u64>,
     /// The last window used that isn't Jack: the one the person wants help with.
     last_app: AtomicIsize,
     voice: voice::Voice,
@@ -409,6 +411,7 @@ fn heard(app: &AppHandle, news: ears::News) {
             app.emit("ears", state)
         }
         ears::News::Level(level) => app.emit("ear-level", level),
+        ears::News::SoFar(words) => app.emit("hearing", words),
         ears::News::Heard(words) => match jack.dictate_into.swap(0, Ordering::SeqCst) {
             0 => app.emit("heard", words),
             window => match platform::type_into(window, &words) {
@@ -617,7 +620,8 @@ fn begin(
         .log(&format!("{what}{how}"), "You")
         .map_err(text)?;
     let (send, nudges) = mpsc::unbounded_channel();
-    // Replacing the sender ends a lesson that was still running.
+    // A new wish ends a lesson that was still running.
+    jack.wishes.send_modify(|n| *n += 1);
     *jack.lesson.lock().unwrap() = Some(send);
     let setup = guide::Setup {
         ai: Ai::new(jack.engine.clone(), &options)?,
@@ -640,13 +644,16 @@ fn begin(
         see: String::new(),
         whole: String::new(),
         stop: jack.stop.subscribe(),
+        newer: jack.wishes.subscribe(),
         nudges,
         app: app.clone(),
     };
     let _ = app.emit("seeing", info.map(|i| i.app));
     tauri::async_runtime::spawn(async move {
         let ai = setup.ai.clone();
-        let reached = guide::teach(setup).await;
+        let Some(reached) = guide::teach(setup).await else {
+            return;
+        };
         if let Some((course, lesson)) = lesson.filter(|_| reached) {
             let _ = app
                 .state::<Jack>()
@@ -945,6 +952,7 @@ pub fn run() {
                 busy: AtomicBool::new(false),
                 picture: Mutex::new(None),
                 stop: watch::channel(0).0,
+                wishes: watch::channel(0).0,
                 last_app: AtomicIsize::new(0),
                 voice: voice::Voice::new(),
                 ears: hearing.clone(),

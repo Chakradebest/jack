@@ -15,6 +15,8 @@ await withJack(async ({ bar }) => {
     await bar.run(`news.length=0`);
     const began = Date.now();
     await bar.invoke("ask_jack", { window: target.id, goal });
+    await bar.until(`news.some(n=>["plan","step","problem","answer"].includes(n.kind))`, 60000);
+    if (await bar.run(`news.some(n=>n.waiting)`)) await bar.invoke("tell_lesson", { nudge: "next" });
     await bar.until(`news.some(n=>["step","problem","answer"].includes(n.kind))`, 60000);
     const after = Date.now() - began;
     await sleep(3000); // a place found by sight comes a moment later

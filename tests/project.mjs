@@ -42,6 +42,7 @@ try {
       seen += news.length;
       for (const n of news) {
         if (n.kind === "plan") console.log(`${n.parts.length} parts. ${n.facts}\n   ${n.parts.join("\n   ")}`);
+        if (n.kind === "plan" && n.waiting) await bar.invoke("tell_lesson", { nudge: "next" });
         if (n.kind === "hit") alone++;
         if (["check", "problem", "done", "ended", "answer"].includes(n.kind)) last = n;
       }

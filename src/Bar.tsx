@@ -6,7 +6,7 @@ import { engine, on, type Ears, type Lesson, type Settings, type WindowInfo } fr
 import { drawIcon } from "./icon";
 import { jackColours, Pointer } from "./Pointer";
 import { wearTheme } from "./themes";
-import { understand } from "./spoken";
+import { together, understand, withoutName } from "./spoken";
 
 type Mode = "idle" | "ask" | "lesson";
 
@@ -19,22 +19,27 @@ export default function Bar() {
   const [step, setStep] = useState(1);
   const [ears, setEars] = useState<Ears>("off");
   const [settings, setSettings] = useState<Settings>();
+  const [saying, setSaying] = useState("");
+  const [more, setMore] = useState("");
   const level = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLInputElement>(null);
   const pressed = useRef<{ x: number; y: number } | null>(null);
 
   const hearing = ears === "listening" || ears === "understanding";
+  const planned = mode === "lesson" && lesson?.kind === "plan";
   // As small as what it shows: the words decide the height.
   const words = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (mode === "idle" && !hearing) return void engine.shapeBar(0, 0);
-    if (hearing) return void engine.shapeBar(190, 42);
+    if (hearing) return void engine.shapeBar(saying ? 420 : 190, 42);
     if (mode === "ask") return void engine.shapeBar(380, 42);
-    const fit = () => void engine.shapeBar(470, Math.min(Math.max(words.current!.offsetHeight + 16, 48), 190));
+    // A plan is read before anything starts, so it gets the room it needs.
+    const most = planned ? 420 : 190;
+    const fit = () => void engine.shapeBar(470, Math.min(Math.max(words.current!.offsetHeight + 16, 48), most));
     const changed = new ResizeObserver(fit);
     changed.observe(words.current!);
     return () => changed.disconnect();
-  }, [mode, hearing]);
+  }, [mode, hearing, !!saying, planned]);
   // The icons by the clock and in the taskbar wear the same character and colour.
   const look = settings && [settings.pointer_shape, settings.pointer_colour, settings.icon_style].join();
   useEffect(() => {
@@ -55,6 +60,7 @@ export default function Bar() {
 
   function begin(window: WindowInfo | null, wanted: string) {
     setGoal(wanted);
+    setMore("");
     setTarget(window);
     setLesson({ kind: "thinking", searching: false });
     setStep(1);
@@ -64,6 +70,13 @@ export default function Bar() {
       .catch((e) => setLesson({ kind: "problem", message: String(e) }));
   }
 
+  /** Before the first step, everything they say still belongs to the plan. */
+  function add(words: string) {
+    setGoal(together(now.current.goal, words));
+    setMore("");
+    void engine.tellLesson({ add: words });
+  }
+
   function dismiss(how: string) {
     const running = now.current.mode === "lesson" && !["done", "problem", "answer"].includes(now.current.lesson?.kind ?? "");
     if (running) void engine.stop(how);
@@ -71,21 +84,28 @@ export default function Bar() {
   }
 
   async function onHeard(words: string) {
-    const live = now.current.mode === "lesson" && ["looking", "step", "paused", "check"].includes(now.current.lesson?.kind ?? "");
+    const live = now.current.mode === "lesson" && ["thinking", "plan", "looking", "step", "paused", "check"].includes(now.current.lesson?.kind ?? "");
     const meant = understand(words, live);
     if ("nudge" in meant) return void engine.tellLesson(meant.nudge);
+    // Said before Jack has begun, so it belongs to what they already asked for.
+    if (meant.goal && live && now.current.lesson?.kind === "plan") return add(meant.goal);
+    if (meant.goal && live && now.current.lesson?.kind === "thinking") return begin(now.current.target, together(now.current.goal, meant.goal));
     if (meant.goal) begin(await engine.currentApp().catch(() => null), meant.goal);
   }
   // The listeners below are set up once, so they read the latest values from here.
-  const now = useRef({ mode, lesson, goal, onHeard });
-  now.current = { mode, lesson, goal, onHeard };
+  const now = useRef({ mode, lesson, goal, target, onHeard });
+  now.current = { mode, lesson, goal, target, onHeard };
 
   useEffect(() => {
     const listening = [
       listen("summon", open),
       listen("dismiss", () => dismiss("Jack’s icon")),
       listen("settings", () => void engine.settings().then(setSettings)),
-      listen<Ears>("ears", (e) => setEars(e.payload)),
+      listen<Ears>("ears", (e) => {
+        if (e.payload !== "understanding") setSaying("");
+        setEars(e.payload);
+      }),
+      listen<string>("hearing", (e) => setSaying(withoutName(e.payload))),
       listen<string>("heard", (e) => void now.current.onHeard(e.payload)),
       listen<number>("ear-level", (e) => level.current?.style.setProperty("scale", String(1 + e.payload * 0.9))),
       listen<Lesson>("lesson", ({ payload }) => {
@@ -179,7 +199,7 @@ export default function Bar() {
     return (
       <div className="bar" data-mode={mode} style={colour}>
         {grip}
-        <p className="bar-text flex-1">{ears === "listening" ? "I’m listening" : "One moment"}</p>
+        <p className="bar-text flex-1" data-saying={!!saying}>{saying ? <bdi>{saying}</bdi> : ears === "listening" ? "I’m listening" : "One moment"}</p>
         {mic}
       </div>
     );
@@ -230,7 +250,7 @@ export default function Bar() {
         <p className="bar-text" data-long={lesson?.kind === "answer" || lesson?.kind === "plan"}>
           {lesson?.kind === "thinking" && (lesson.searching ? "Looking it up" : "Thinking")}
           {lesson?.kind === "answer" && lesson.say}
-          {lesson?.kind === "plan" && `${lesson.parts.length} parts. ${lesson.facts}`}
+          {lesson?.kind === "plan" && (lesson.heard.length ? `I heard: ${lesson.heard.join(" · ")}` : `${lesson.parts.length} parts. ${lesson.facts}`)}
           {lesson?.kind === "looking" && `Looking at ${target?.app}`}
           {lesson?.kind === "step" && lesson.say}
           {lesson?.kind === "paused" && "Paused. Nothing is being looked at."}
@@ -238,8 +258,9 @@ export default function Bar() {
           {lesson?.kind === "done" && lesson.say}
           {lesson?.kind === "problem" && lesson.message}
         </p>
-        <p className="truncate text-xs text-soft">
-          {lesson?.kind === "step"
+        <p className={planned ? "text-xs text-soft" : "truncate text-xs text-soft"}>
+          {lesson?.kind === "plan" ? lesson.heard.length > 0 && lesson.facts
+            : lesson?.kind === "step"
             ? lesson.part
               ? `Part ${lesson.part.number} of ${lesson.part.total}: ${lesson.part.title}`
               : lesson.mark && (lesson.action === "click" || lesson.action === "double-click") ? `Step ${step}: ${goal}`
@@ -252,6 +273,26 @@ export default function Bar() {
           <ol className="plan">
             {lesson.parts.map((p) => <li key={p}>{p}</li>)}
           </ol>
+        )}
+        {lesson?.kind === "plan" && lesson.waiting && (
+          <form
+            className="mt-1.5 flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (more.trim()) add(more.trim());
+              else void engine.tellLesson("next");
+            }}
+          >
+            <input
+              className="more"
+              aria-label="Add or change something"
+              placeholder="Add or change something"
+              maxLength={4000}
+              value={more}
+              onChange={(e) => setMore(e.target.value)}
+            />
+            <button className="button send">{more.trim() ? "Add" : "Start"}</button>
+          </form>
         )}
         {lesson?.kind === "answer" && lesson.next.length > 0 && (
           <p className="mt-2 flex gap-1.5">

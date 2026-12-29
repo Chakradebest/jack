@@ -25,14 +25,34 @@ fn length(samples: usize) -> Duration {
     Duration::from_secs_f32(samples as f32 / RATE as f32)
 }
 
-/// How long a pause may be before Jack takes it as the end. "Add a title" should start at once,
-/// but someone who is explaining something stops to think, and longer the longer it gets.
-fn patience(samples: usize) -> Duration {
-    Duration::from_millis(match samples as f32 / RATE as f32 {
+/// How long a pause may be before Jack takes it as the end. "Next" should work at once, but
+/// someone who describes what they want stops to think, and longer the longer it gets. After
+/// "and" or "with a" there is always more to come.
+fn patience(samples: usize, words: &str) -> Duration {
+    const MORE: [&str; 44] = [
+        "and", "or", "but", "so", "because", "with", "without", "the", "a", "an", "to", "of",
+        "for", "in", "on", "at", "from", "that", "which", "then", "also", "like", "um", "uh",
+        "uhm", "er", "my", "is", "are", "be", "should", "by", "about", "if", "when", "where",
+        "maybe", "plus", "want", "need", "make", "has", "have", "i",
+    ];
+    const WISH: [&str; 12] = [
+        "want", "need", "make", "making", "build", "create", "design", "model", "draw", "should",
+        "would", "help",
+    ];
+    let words: Vec<String> = words.split_whitespace().map(bare).collect();
+    let by_length = match samples as f32 / RATE as f32 {
         ..4.5 => 1900,
         ..12.0 => 3000,
         _ => 4500,
-    })
+    };
+    let least = if words.len() > 1 && words.last().is_some_and(|w| MORE.contains(&w.as_str())) {
+        6000
+    } else if words.len() > 3 && words.iter().any(|w| WISH.contains(&w.as_str())) {
+        3500
+    } else {
+        0
+    };
+    Duration::from_millis(by_length.max(least))
 }
 
 const GIVE_UP: Duration = Duration::from_secs(8);
@@ -68,6 +88,8 @@ pub enum News {
     State(State),
     /// How loud it is, from 0 to 1, while listening.
     Level(f32),
+    /// The words so far, while they are still talking.
+    SoFar(String),
     Heard(String),
 }
 
@@ -261,7 +283,7 @@ impl<F: Fn(News)> Ears<F> {
         let so_far = turn.heard + turn.sound.len();
         let paused = |least: Duration| turn.silence.is_some_and(|s| length(s) > least);
         let finished = turn.held && !holding
-            || !turn.held && paused(patience(so_far))
+            || !turn.held && paused(patience(so_far, &turn.words))
             || length(so_far) > LONGEST;
         let nothing = !turn.held && turn.silence.is_none() && length(so_far) > GIVE_UP;
         if finished {
@@ -303,6 +325,7 @@ impl<F: Fn(News)> Ears<F> {
         let text = self.read(&sound);
         if let Some(turn) = &mut self.turn {
             turn.words = format!("{} {}", turn.words, text.trim()).trim().to_string();
+            (self.tell)(News::SoFar(turn.words.clone()));
         }
     }
 
@@ -699,6 +722,18 @@ mod tests {
     }
 
     /// Someone talks for over a minute, with pauses to think, and every part must arrive.
+    #[test]
+    fn waits_for_the_rest_of_a_sentence() {
+        let after =
+            |seconds: i32, words| super::patience((seconds * RATE) as usize, words).as_millis();
+        assert_eq!(after(2, "Hey Jack, next."), 1900);
+        assert_eq!(after(3, "Add a title."), 1900);
+        assert_eq!(after(3, "I want to make a knob."), 3500);
+        assert_eq!(after(3, "I want to make a knob with a"), 6000);
+        assert_eq!(after(20, "It is 20 mm wide, um."), 6000);
+        assert_eq!(after(20, "It is 20 mm wide."), 4500);
+    }
+
     /// Run with: cargo test long_talk -- --ignored --nocapture
     #[test]
     #[ignore]

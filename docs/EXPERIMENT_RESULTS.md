@@ -281,3 +281,12 @@ Later that night the Mac version built, passed the same 64 checks, installed fro
 
 **Long talk.** A minute of speech with ten pauses arrives complete. Before, Jack measured silence on the clock, which ran on while it was busy reading, and it stopped after 45 seconds and refused more than 500 letters.
 
+## Listening before making
+
+"Jack isn't fully listening and is jumping straight into making." Three causes: a checked plan was followed with its own sizes whatever they said, step 1 came right after the plan, and a turn ended by time alone, even after "with a".
+
+**Every detail** ([s11_every_detail.py](../experiments/s11_every_detail.py)): asked to fit the plan to a wish in one go, the AI got 2 of 7 right. When it first lists what was said and then decides thing by thing, 10 of 11. It may only swap numbers, leave parts out and add parts, so the checked clicks stay as they are. The code refuses numbers nobody said, looks again if a size is missing, and knows the standard holes for screws.
+
+**A whole try** ([listening.mjs](../tests/listening.mjs)): a rambling wish of five sentences keeps its 22 mm, 18 mm and the dent on top. Then "don't round the top edge, and make it 25 wide" changes just that, in 2 s. The first plan takes about 18 s with loading. Nothing starts before "start". The later steps of parts the AI adds itself, such as the dent, are untried.
+
+**Pauses.** After "and" or "with a" Jack waits 6 s, in a description at least 3.5 s, and after "next" still 1.9 s.

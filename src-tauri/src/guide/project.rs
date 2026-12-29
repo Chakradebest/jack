@@ -19,7 +19,7 @@ pub struct Part {
     pub see: String,
     /// The exact way, if Jack has a checked plan for it.
     #[serde(skip)]
-    pub way: Option<&'static str>,
+    pub way: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -27,6 +27,9 @@ pub struct Project {
     /// Real sizes and other things to know before starting.
     #[serde(default)]
     pub facts: String,
+    /// What they asked for, one thing at a time, so they can see that nothing got lost.
+    #[serde(default)]
+    pub heard: Vec<String>,
     pub parts: Vec<Part>,
 }
 
@@ -35,13 +38,322 @@ impl Project {
         let part = |(title, way): (&'static str, &'static str)| Part {
             title: title.into(),
             see: String::new(),
-            way: Some(way),
+            way: Some(way.into()),
         };
         Self {
             facts: p.facts.into(),
+            heard: vec![],
             parts: p.parts.into_iter().map(part).collect(),
         }
     }
+}
+
+/// One thing they said, and what it means for a plan that is already there.
+#[derive(Debug, Deserialize)]
+struct Detail {
+    said: String,
+    means: String,
+    numbers: Vec<Instead>,
+    part: usize,
+    #[serde(rename = "do")]
+    make: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Instead {
+    instead_of: String,
+    new: f64,
+}
+
+/// Fits a checked plan to everything they said. The model may only swap numbers, leave parts out
+/// and add parts, so the exact clicks stay as they were checked. Tried in `s11_every_detail.py`.
+pub async fn fit(ai: &Ai, app: &str, name: &str, mut project: Project, goal: &str) -> Project {
+    if !says_more(goal, name) {
+        return project;
+    }
+    let facts = project.facts.clone();
+    let lines: Vec<String> = project
+        .parts
+        .iter()
+        .map(|p| format!("{}: {}", p.title, p.way.as_deref().unwrap_or_default()))
+        .collect();
+    let mut numbers: Vec<String> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        for n in tokens(line).filter(|t| t.parse::<f64>().is_ok()) {
+            let label = format!("{n} in part {}, {}", i + 1, project.parts[i].title);
+            if !numbers.contains(&label) {
+                numbers.push(label);
+            }
+        }
+    }
+    if numbers.is_empty() {
+        numbers.push("none".into());
+    }
+    let numbered: Vec<String> = (1..)
+        .zip(&lines)
+        .map(|(i, l)| format!("{i}. {l}"))
+        .collect();
+    let prompt = format!(
+        "Someone using {app} said: \"{goal}\"\n\n\
+         This checked plan would \"{name}\":\nFacts: {facts}\n{}\n\n\
+         Listen to everything they said.\n\
+         - list: every single thing they said about the result, one by one, in their own words: what \
+         it is, each size on its own, shape, look, material, use, and what they don't want. Leave out nothing \
+         and make nothing up.\n\
+         Then go through that list in \"heard\", one entry for each thing:\n\
+         - said: their own words.\n\
+         - plan: what the plan does about this, in a few words, or \"nothing\".\n\
+         - means: \"whole\" if it only names the whole thing the plan makes, without a size. \"same\" if the plan \
+         already does it just so. \"remark\" if it isn't a shape or a size, such as why, for whom, a \
+         material, a feeling, printing, or how to explain it. \"number\" if they gave another size than \
+         the plan. \"without\" if they don't want something that a part of the plan makes. \"missing\" if \
+         it is a shape, text or change to make, and the plan does nothing about it.\n\
+         - numbers: for \"number\", which number of the plan it replaces, and the new one. Otherwise empty.\n\
+         - part: for \"without\", the part to leave out. Otherwise 0.\n\
+         - do: for \"missing\", the finished thing to make, such as \"Add a 5 mm hole through the \
+         side\", with exact numbers, at most 16 words. Otherwise empty.",
+        numbered.join("\n")
+    );
+    let text = serde_json::json!({ "type": "string", "maxLength": 140 });
+    let shape = serde_json::json!({
+        "type": "object", "required": ["list", "heard"],
+        "properties": {
+            "list": { "type": "array", "minItems": 1, "maxItems": 14, "items": text },
+            "heard": { "type": "array", "minItems": 1, "maxItems": 14, "items": {
+                "type": "object", "required": ["said", "plan", "means", "numbers", "part", "do"],
+                "properties": {
+                    "said": text,
+                    "plan": { "type": "string", "maxLength": 80 },
+                    "means": { "enum": ["whole", "same", "remark", "number", "without", "missing"] },
+                    "numbers": { "type": "array", "maxItems": 3, "items": {
+                        "type": "object", "required": ["instead_of", "new"],
+                        "properties": { "instead_of": { "enum": numbers }, "new": { "type": "number" } }
+                    } },
+                    "part": { "type": "integer", "minimum": 0, "maximum": lines.len() },
+                    "do": text
+                }
+            } }
+        }
+    });
+    #[derive(Debug, Deserialize)]
+    struct Heard {
+        heard: Vec<Detail>,
+    }
+    let mut answer = ai.ask_json::<Heard>(&prompt, &[], shape.clone()).await;
+    // A size is what they notice first when it's lost. So if one is missing, it listens again.
+    let missed = |heard: &[Detail]| -> Vec<String> {
+        let in_heard = |t: &str| heard.iter().any(|d| tokens(&d.said).any(|w| w == t));
+        tokens(goal)
+            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()) && !in_heard(t))
+            .map(str::to_string)
+            .collect()
+    };
+    if let Ok(first) = &answer {
+        let lost = missed(&first.heard);
+        if !lost.is_empty() {
+            let again = format!(
+                "{prompt}\n\nThey also said {}. Don't leave that out: it needs an entry of its own.",
+                lost.join(" and ")
+            );
+            if let Ok(second) = ai.ask_json::<Heard>(&again, &[], shape).await {
+                if missed(&second.heard).len() < lost.len() {
+                    answer = Ok(second);
+                }
+            }
+        }
+    }
+    match answer {
+        Ok(Heard { heard }) => {
+            #[cfg(debug_assertions)]
+            if std::env::var_os("JACK_PLANS").is_some() {
+                println!("    {heard:#?}");
+            }
+            apply(&mut project, goal, heard);
+        }
+        // Their words still count, even if they couldn't be worked into the plan.
+        Err(_) => project.heard.push(goal.chars().take(200).collect()),
+    }
+    project
+}
+
+fn apply(project: &mut Project, goal: &str, details: Vec<Detail>) {
+    let said_words: Vec<String> = words_in(goal).collect();
+    let mut swaps: Vec<(String, String)> = Vec::new();
+    let mut swap = |old: &str, new: String| {
+        swaps.retain(|(o, _)| o != old); // "15, no, 10 deep": the last one counts
+        swaps.push((old.to_string(), new));
+    };
+    let mut heard = Vec::new();
+    let mut without = Vec::new();
+    let mut extra = Vec::new();
+    for d in details {
+        // What it read in the plan is not what they said.
+        let all: Vec<String> = words_in(&d.said).collect();
+        let theirs = all.iter().filter(|w| said_words.contains(w)).count();
+        if theirs * 10 < all.len() * 7 {
+            continue;
+        }
+        match d.means.as_str() {
+            "number" => {
+                for n in &d.numbers {
+                    // Never a number it made up.
+                    if says_number(&d.said, n.new) {
+                        let old = n.instead_of.split(' ').next().unwrap_or_default();
+                        swap(old, n.new.to_string());
+                    }
+                }
+            }
+            "without" if d.part > 0 => without.push(d.part - 1),
+            "missing" if !d.make.trim().is_empty() => extra.push(Part {
+                title: d.make.trim().trim_end_matches('.').to_string(),
+                ..Part::default()
+            }),
+            _ => {}
+        }
+        if d.means != "whole" {
+            heard.push(d.said.trim().trim_end_matches('.').to_string());
+        }
+    }
+    // Screws have standard holes. The model would drill 4 mm for an M4 screw, and it wouldn't fit.
+    let screw = |text: &str| {
+        let hole = |t: &str| {
+            HOLES
+                .iter()
+                .find(|(m, _)| m.eq_ignore_ascii_case(t))
+                .copied()
+        };
+        tokens(text).find_map(hole)
+    };
+    let planned: Vec<String> = project.parts.iter().filter_map(|p| p.way.clone()).collect();
+    if let (Some(old), Some(new)) = (
+        screw(&format!("{} {}", project.facts, planned.join(" "))),
+        screw(goal),
+    ) {
+        swap(old.0, new.0.into());
+        if !swaps.iter().any(|(o, _)| o == old.1) {
+            swaps.push((old.1.into(), new.1.into()));
+        }
+    }
+    // "25 wide instead": the 22 they said before no longer counts.
+    let outdated = |t: &str| swaps.iter().any(|(old, new)| old == t && old != new);
+    project.heard.retain(|h| !tokens(h).any(outdated));
+    project.heard.append(&mut heard);
+    let swapped = |text: &str| swap_tokens(text, &swaps);
+    project.facts = swapped(&project.facts);
+    for part in &mut project.parts {
+        part.title = swapped(&part.title);
+        part.way = part.way.as_deref().map(swapped);
+    }
+    if without.len() < project.parts.len() {
+        let mut i = 0;
+        project.parts.retain(|_| {
+            i += 1;
+            !without.contains(&(i - 1))
+        });
+    }
+    // Extras come once the thing itself is there, but before it is saved.
+    let saves = |p: &Part| p.title.starts_with("Save") || p.title.starts_with("Export");
+    let end = project.parts.len() - usize::from(project.parts.last().is_some_and(saves));
+    project.parts.splice(end..end, extra);
+}
+
+/// The usual hole for a screw to pass through, in millimetres (ISO 273, medium).
+const HOLES: [(&str, &str); 7] = [
+    ("M2", "2.4"),
+    ("M2.5", "2.9"),
+    ("M3", "3.4"),
+    ("M4", "4.5"),
+    ("M5", "5.5"),
+    ("M6", "6.6"),
+    ("M8", "9"),
+];
+
+/// Is there anything in the wish that the plan's name doesn't say?
+fn says_more(goal: &str, name: &str) -> bool {
+    const EMPTY: [&str; 34] = [
+        "help", "me", "make", "making", "a", "an", "the", "i", "want", "to", "need", "please",
+        "can", "could", "you", "how", "do", "my", "for", "of", "with", "and", "or", "hey", "hi",
+        "create", "build", "design", "model", "in", "onshape", "some", "new", "this",
+    ];
+    let known: Vec<String> = words_in(name).collect();
+    words_in(goal).any(|w| !EMPTY.contains(&w.as_str()) && !known.contains(&w))
+}
+
+fn words_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    tokens(text).map(str::to_lowercase)
+}
+
+/// Words and numbers. "6.2" stays whole, and the full stop after a sentence is no part of it.
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '.')
+        .map(|t| t.trim_matches('.'))
+        .filter(|t| !t.is_empty())
+}
+
+/// Replaces whole numbers and words only: "3" never changes "3.4", "13" or "M3".
+fn swap_tokens(text: &str, swaps: &[(String, String)]) -> String {
+    let part_of = |c: char| c.is_alphanumeric() || c == '.';
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(part_of) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find(|c| !part_of(c)).unwrap_or(rest.len());
+        let token = rest[..end].trim_end_matches('.');
+        let new = swaps.iter().find(|(old, _)| old == token);
+        out.push_str(new.map_or(token, |(_, new)| new));
+        out.push_str(&rest[token.len()..end]);
+        rest = &rest[end..];
+    }
+    out + rest
+}
+
+/// "20", "20mm" and "twenty" say 20. "M4" doesn't say 4.
+fn says_number(said: &str, number: f64) -> bool {
+    const ONES: [&str; 20] = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 8] = [
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    let mut tens = 0;
+    for word in words_in(said) {
+        let digits = word.trim_end_matches(char::is_alphabetic);
+        if digits.parse() == Ok(number) {
+            return true;
+        }
+        let one = ONES.iter().position(|w| *w == word);
+        if one.is_some_and(|o| (o + tens) as f64 == number) {
+            return true;
+        }
+        tens = TENS
+            .iter()
+            .position(|w| *w == word)
+            .map_or(0, |t| (t + 2) * 10);
+        if tens > 0 && tens as f64 == number {
+            return true;
+        }
+    }
+    false
 }
 
 /// Plans a whole job. `so_far` says what is already finished, for when it turned out that
@@ -60,6 +372,8 @@ pub async fn plan(
          What is known about {app}:\n{guide}\n\nFrom the web, possibly wrong:\n{notes}\n\n\
          They want: \"{goal}\"\n{so_far}\n\
          Plan the shortest complete way from here to exactly that result.\n\
+         - heard: every single thing they said about the result, one by one, in their own words: \
+         each size, shape, look and use, and what they don't want. The plan has to do all of it.\n\
          - facts: the real sizes, values or standards this job needs, from what is known above, in \
          at most 40 words. Never guess one: if it isn't above and you aren't certain, say what they \
          should measure or decide. Empty if none are needed.\n\
@@ -72,8 +386,9 @@ pub async fn plan(
     );
     let text = |most: u32| serde_json::json!({ "type": "string", "maxLength": most });
     let shape = serde_json::json!({
-        "type": "object", "required": ["facts", "parts"],
+        "type": "object", "required": ["heard", "facts", "parts"],
         "properties": {
+            "heard": { "type": "array", "maxItems": 14, "items": text(110) },
             "facts": text(300),
             "parts": { "type": "array", "minItems": 1, "maxItems": 12, "items": {
                 "type": "object", "required": ["do", "see"],
@@ -394,6 +709,104 @@ mod tests {
         ] {
             assert!(!failed.has_step(new), "{new}");
         }
+    }
+
+    fn detail(said: &str, means: &str, numbers: &[(&str, f64)], part: usize, make: &str) -> Detail {
+        let numbers = numbers.iter().map(|(old, new)| Instead {
+            instead_of: format!("{old} in part 1, Something"),
+            new: *new,
+        });
+        Detail {
+            said: said.into(),
+            means: means.into(),
+            numbers: numbers.collect(),
+            part,
+            make: make.into(),
+        }
+    }
+
+    #[test]
+    fn a_checked_plan_follows_what_they_said() {
+        let guide = include_str!("../../guides/onshape.txt");
+        let plan = |name| {
+            Project::from_guide(
+                known::projects(guide)
+                    .find(|p| p.name.contains(name))
+                    .unwrap(),
+            )
+        };
+        let mut knob = plan("knob");
+        let parts = knob.parts.len();
+        let goal = "a knob twenty two mm wide with a small line on top, 15, no, 18 high. Don't round the edge.";
+        let details = vec![
+            detail("a knob", "whole", &[], 0, ""),
+            detail("twenty two mm wide", "number", &[("20", 22.0)], 0, ""),
+            detail(
+                "with a small line on top",
+                "missing",
+                &[],
+                0,
+                "Add a small line on top.",
+            ),
+            detail("18 high", "number", &[("15", 18.0)], 0, ""),
+            detail("Don't round the edge", "without", &[], 6, ""),
+            detail(
+                "6.2 mm hole for the usual shaft",
+                "missing",
+                &[],
+                0,
+                "Add a hole",
+            ),
+            detail("on top", "number", &[("12", 40.0)], 0, ""),
+        ];
+        apply(&mut knob, goal, details);
+        assert_eq!(knob.parts.len(), parts);
+        assert_eq!(knob.parts[0].title, "Draw the round outline, 22 mm wide");
+        assert!(knob.parts[0]
+            .way
+            .as_ref()
+            .unwrap()
+            .contains("type 22 and press Enter"));
+        assert_eq!(knob.parts[1].title, "Make it solid, 18 mm high");
+        assert!(
+            knob.parts[4].title.contains("12 mm deep"),
+            "a made-up number"
+        );
+        assert_eq!(knob.parts[parts - 2].title, "Add a small line on top");
+        assert!(knob.parts[parts - 1].title.starts_with("Save"));
+        assert!(!knob
+            .parts
+            .iter()
+            .any(|p| p.title.starts_with("Round the top")));
+        assert_eq!(knob.heard.len(), 5);
+        assert!(knob.facts.starts_with("22 mm wide and 18 mm high"));
+
+        // Added later. What it replaces is no longer shown as heard.
+        knob.heard = vec!["22 wide".into(), "18 high".into()];
+        let more = detail("make it 25 wide", "number", &[("22", 25.0)], 0, "");
+        apply(&mut knob, "and make it 25 wide", vec![more]);
+        assert_eq!(knob.heard, ["18 high", "make it 25 wide"]);
+        assert_eq!(knob.parts[0].title, "Draw the round outline, 25 mm wide");
+
+        let mut plate = plan("plate");
+        let sizes = detail("60 by 80", "number", &[("60", 60.0), ("40", 80.0)], 0, "");
+        apply(&mut plate, "a plate 60 by 80 with M4 screws", vec![sizes]);
+        assert!(plate.parts[0].title.contains("60 by 80 mm"));
+        assert!(plate.parts[2]
+            .way
+            .as_ref()
+            .unwrap()
+            .contains("type 4.5 and"));
+        assert!(plate.facts.contains("4.5 mm holes for M4 screws"));
+    }
+
+    #[test]
+    fn only_real_details_need_a_closer_look() {
+        let name = "Make a knob for an EC11 rotary encoder or potentiometer";
+        assert!(!says_more("Help me make an EC11 encoder knob.", name));
+        assert!(says_more("make a knob, 30 mm wide", name));
+        assert!(says_number("about 20mm wide", 20.0) && says_number("thirty five", 35.0));
+        assert!(!says_number("for M4 screws", 4.0) && !says_number("twenty five", 6.0));
     }
 
     #[test]

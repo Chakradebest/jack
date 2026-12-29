@@ -41,7 +41,7 @@ const STUCK: Duration = Duration::from_secs(22);
 const STILL: Duration = Duration::from_millis(850);
 
 /// What the person tells Jack during a lesson.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Nudge {
     /// "I've done it."
@@ -50,6 +50,8 @@ pub enum Nudge {
     Wrong,
     Pause,
     End,
+    /// Something more for the plan. Only before the first step.
+    Add(String),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,8 +72,12 @@ pub enum Lesson {
     },
     /// What the whole job is made of, before the first step.
     Plan {
+        /// What they asked for, in their own words.
+        heard: Vec<String>,
         facts: String,
         parts: Vec<String>,
+        /// Jack begins only when they say so. They may want to add something first.
+        waiting: bool,
     },
     Looking {
         step: usize,
@@ -195,6 +201,8 @@ pub struct Setup {
     pub see: String,
     pub whole: String,
     pub stop: watch::Receiver<u64>,
+    /// Changes when they ask for something else.
+    pub newer: watch::Receiver<u64>,
     pub nudges: mpsc::UnboundedReceiver<Nudge>,
 }
 
@@ -208,13 +216,15 @@ enum After {
     Closed,
 }
 
-/// Says whether the person reached their goal.
-pub async fn teach(mut s: Setup) -> bool {
+/// Says whether the person reached their goal. `None` if a newer wish took over, which then
+/// owns the bar and the pointer.
+pub async fn teach(mut s: Setup) -> Option<bool> {
     // The model loads while Jack is still reading the screen.
     let ai = s.ai.clone();
     tauri::async_runtime::spawn(async move { ai.warm_up().await });
-    let mut stop = s.stop.clone();
+    let (mut stop, mut newer) = (s.stop.clone(), s.newer.clone());
     let result = tokio::select! {
+        _ = newer.changed() => return None,
         _ = stop.changed() => Ok(None),
         r = respond(&mut s) => r,
     };
@@ -225,7 +235,7 @@ pub async fn teach(mut s: Setup) -> bool {
     };
     let reached = matches!(last, Lesson::Done { .. });
     tell(&s.app, last);
-    reached
+    Some(reached)
 }
 
 fn tell(app: &AppHandle, news: Lesson) {
@@ -251,8 +261,21 @@ fn say_aloud(app: &AppHandle, news: &Lesson) {
     let jack = app.state::<crate::Jack>();
     // A lesson is explained gently, and finishing it is worth celebrating.
     let words = match news {
-        Lesson::Plan { facts, parts } => Some((
-            format!("Let’s do this in {} parts. {facts}", parts.len()),
+        Lesson::Plan {
+            facts,
+            parts,
+            waiting,
+            ..
+        } => Some((
+            format!(
+                "Let’s do this in {} parts. {facts}{}",
+                parts.len(),
+                if *waiting {
+                    " Shall I start, or is there more?"
+                } else {
+                    ""
+                }
+            ),
             Feeling::Cheerful,
         )),
         Lesson::Step { say, why, .. } => Some((
@@ -353,7 +376,13 @@ async fn respond(s: &mut Setup) -> Result<Option<Lesson>, String> {
             s.route = route;
             return one_task(s).await;
         }
-        Known::Project(project) => return job(s, project).await,
+        Known::Project(plan) => {
+            let project = {
+                let name = plan.name;
+                project::fit(&s.ai, &s.name, name, Project::from_guide(plan), &s.goal).await
+            };
+            return job(s, project).await;
+        }
         Known::Task if clearly_a_task(&s.goal) => return one_task(s).await,
         Known::Big if clearly_a_task(&s.goal) => return plan_and_do(s).await,
         _ => {}
@@ -444,7 +473,7 @@ enum Known {
     /// The guide has the exact way.
     Way(Route),
     /// The guide has a checked plan for the whole of it.
-    Project(Project),
+    Project(known::Project),
     Task,
     /// It takes several stages, so it has to be planned first.
     Big,
@@ -513,7 +542,7 @@ async fn known_way(s: &mut Setup) -> Known {
         }
         found = projects.iter().position(|p| p.name == task);
         if let Some(i) = found.filter(|_| same) {
-            return Known::Project(Project::from_guide(projects.swap_remove(i)));
+            return Known::Project(projects.swap_remove(i));
         }
         if let Some((name, way)) = ways.iter().find(|(name, _)| *name == task) {
             s.closest = format!("{name}: {way}");
@@ -547,7 +576,7 @@ async fn known_way(s: &mut Setup) -> Known {
     let size: Result<Size, _> = s.ai.ask_json(&prompt, &[], shape).await;
     match (size.map(|s| s.size).as_deref(), found) {
         // Not quite the same, but the same kind of thing, and its plan has been checked.
-        (Ok("project"), Some(i)) => Known::Project(Project::from_guide(projects.swap_remove(i))),
+        (Ok("project"), Some(i)) => Known::Project(projects.swap_remove(i)),
         (Ok("project"), None) => Known::Big,
         (Ok("task"), _) => Known::Task,
         _ => Known::Unsure,
@@ -595,23 +624,42 @@ async fn plan(s: &mut Setup, so_far: &str) -> Result<Project, String> {
     Ok(project)
 }
 
+fn show_plan(s: &Setup, project: &Project, waiting: bool) {
+    let news = Lesson::Plan {
+        heard: project.heard.clone(),
+        facts: project.facts.clone(),
+        parts: project.parts.iter().map(|p| p.title.clone()).collect(),
+        waiting,
+    };
+    tell(&s.app, news);
+}
+
 /// Leads them through a whole job, part by part. Only they can say that it is what they had in
 /// mind, so they are asked once, at the very end. If it isn't, the rest is planned again.
 async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, String> {
     let window = s.window.ok_or("There is no app to look at.")?;
+    while project.parts.len() > 1 {
+        show_plan(s, &project, true);
+        // Jack begins when they say so. Anything they add first becomes part of the plan.
+        match s.nudges.recv().await {
+            Some(Nudge::Next) => break,
+            Some(Nudge::End) | None => return Ok(None),
+            Some(Nudge::Wrong | Nudge::Pause) => {}
+            Some(Nudge::Add(more)) => {
+                tell(&s.app, Lesson::Thinking { searching: false });
+                // Only what is new is worked in, so nothing they said before can get lost.
+                project = project::fit(&s.ai, &s.name, "", project, &more).await;
+                s.goal = format!("{}. {more}", s.goal.trim_end_matches(['.', '!', '?']));
+            }
+        }
+    }
     let goal = s.goal.clone();
     let mut finished: Vec<String> = Vec::new();
-    for _ in 0..4 {
+    for round in 0..4 {
         let titles: Vec<String> = project.parts.iter().map(|p| p.title.clone()).collect();
         let total = titles.len();
-        if total > 1 {
-            tell(
-                &s.app,
-                Lesson::Plan {
-                    facts: project.facts.clone(),
-                    parts: titles.clone(),
-                },
-            );
+        if round > 0 && total > 1 {
+            show_plan(s, &project, false);
         }
         for (i, part) in std::mem::take(&mut project.parts).into_iter().enumerate() {
             s.part = (total > 1).then(|| PartOf {
@@ -629,7 +677,7 @@ async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, Stri
             s.goal.clone_from(&part.title);
             s.see = part.see;
             s.closest.clear();
-            s.route = match part.way {
+            s.route = match &part.way {
                 Some(way) => {
                     Route::from_guide(way, s.guide.unwrap_or_default()).unwrap_or_default()
                 }
@@ -1157,7 +1205,9 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                 "You said: {} It didn't happen, or they did something else.",
                 plan.say
             )),
-            After::Closed | After::Said(Nudge::End | Nudge::Pause) => return Ok(None),
+            After::Closed | After::Said(Nudge::End | Nudge::Pause | Nudge::Add(_)) => {
+                return Ok(None)
+            }
         }
     }
     Err(
@@ -1362,6 +1412,7 @@ async fn wait(
                     Some(_) => After::Changed,
                 });
             }
+            Ok(Nudge::Add(_)) => {}
             Ok(said) => return Ok(After::Said(said)),
             Err(mpsc::error::TryRecvError::Disconnected) => return Ok(After::Said(Nudge::End)),
             Err(mpsc::error::TryRecvError::Empty) => {}

@@ -8,7 +8,7 @@ import { check, sleep, withJack } from "./harness.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "jack-website-"));
 const page = join(folder, "page.html");
-writeFileSync(page, `<title>Test knob | Part Studio 1 - Onshape</title><body style="margin:0;font:14px sans-serif"><div style="background:#ddd;padding:8px">Sketch &nbsp; Search tools...</div><div style="padding:12px">Features (4)<br>Default geometry<br>&nbsp;Origin<br>&nbsp;Top<br>&nbsp;Front<br>&nbsp;Right<br><br>Parts (0)</div>`);
+writeFileSync(page, `<title>Test knob | Part Studio 1</title><body style="margin:0;font:14px sans-serif"><div style="background:#ddd;padding:8px">Sketch &nbsp; Search tools...</div><div style="padding:12px">Features (4)<br>Default geometry<br>&nbsp;Origin<br>&nbsp;Top<br>&nbsp;Front<br>&nbsp;Right<br><br>Parts (0)</div>`);
 const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", [`--user-data-dir=${join(folder, "profile")}`, "--no-first-run", "--new-window", "--window-size=1300,850", `file:///${page.replaceAll("\\", "/")}`]);
 try {
   await sleep(4500);
@@ -23,6 +23,8 @@ try {
       await bar.run(`news.length=0`);
       const began = Date.now();
       await bar.invoke("ask_jack", { window: target.id, goal });
+      await bar.until(`news.some(n=>["plan","step","problem","answer"].includes(n.kind))`, 60000);
+      if (await bar.run(`news.some(n=>n.waiting)`)) await bar.invoke("tell_lesson", { nudge: "next" });
       await bar.until(`news.some(n=>["step","problem","answer"].includes(n.kind))`, 60000);
       const all = await bar.run(`news`);
       const plan = all.find((n) => n.kind === "plan"), step = all.find((n) => n.kind === "step");

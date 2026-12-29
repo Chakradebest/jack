@@ -5,12 +5,23 @@ const PHRASES: [Nudge, RegExp][] = [
   ["end", /^(stop|end|cancel|quit|never ?mind)( (the )?(lesson|it))?$/],
   ["pause", /^(pause|wait|hold on|one (second|moment|sec))$/],
   ["wrong", /^(that'?s |that is |it'?s )?(wrong|not (right|it|working|there)|incorrect)$|^(it |that )?did(n'?t| not) work$|^look again$|^(no|not yet|no,? not yet|nope)$/],
-  ["next", /^(yes|yeah|yep|perfect|next( step)?|done|i('?ve| have)? ?(did|done) (it|that)|i'?m done|ok(ay)?( done| next)?|continue|resume|go on|carry on|got it|what'?s next|then what)$/],
+  ["next", /^(yes|yeah|yep|perfect|next( step)?|done|start( it| now)?|begin|let'?s (go|start|begin|do it)|go( ahead)?|yes( please)?,? (start|go ahead)|(no,? )?(that'?s|that is) (all|it|everything)|sounds good|i('?ve| have)? ?(did|done) (it|that)|i'?m done|ok(ay)?( done| next)?|continue|resume|go on|carry on|got it|what'?s next|then what)$/],
 ];
 
 export function understand(words: string, inLesson: boolean): { nudge: Nudge } | { goal: string } {
-  const goal = words.replace(/^\s*(hey|hi|ok|okay)[, ]+jack[,.!? ]*/i, "").trim();
+  const goal = withoutName(words);
   const plain = goal.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]/g, " ").replace(/ +/g, " ").trim();
   const found = inLesson && PHRASES.find(([, phrase]) => phrase.test(plain));
   return found ? { nudge: found[0] } : { goal };
+}
+
+/** Something added before Jack began belongs to the same wish. */
+export function together(wish: string, more: string): string {
+  const before = wish.trim().replace(/[.,!?;]+$/, "");
+  return before ? `${before}. ${more.charAt(0).toUpperCase()}${more.slice(1)}` : more;
+}
+
+/** "Hey Jack, add a title" is about the title. */
+export function withoutName(words: string): string {
+  return words.replace(/^\s*(hey|hi|ok|okay)[, ]+jack[,.!? ]*/i, "").trim();
 }

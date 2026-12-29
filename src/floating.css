@@ -71,6 +71,10 @@ html[data-window="bar"], html[data-window="overlay"] { background: transparent; 
 .overlay[data-state="note"] .bubble { max-width: calc(var(--text) * 28); border-radius: 0.9em; }
 .bubble-part { margin-bottom: 0.15em; font-size: 0.85em; }
 .plan { margin: 4px 0 2px; padding-left: 1.5em; list-style: decimal; font-size: 0.75rem; line-height: 1.45; color: var(--color-soft); }
+.bar:has(.plan) { overflow-y: auto; }
+.more { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 0.8125rem; background: var(--color-hover); user-select: text; }
+/* While someone talks, the newest words stay in view. */
+.bar-text[data-saying="true"] { display: block; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .bubble-say { font-weight: 600; }
 .bubble-why, .bubble-note { font-size: 0.92em; }
 

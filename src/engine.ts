@@ -34,7 +34,7 @@ export type Mark = { rect: Rect; level: "confirmed" | "likely" | "area" };
 export type Lesson =
   | { kind: "thinking"; searching: boolean }
   | { kind: "answer"; say: string; sources: string[]; next: string[] }
-  | { kind: "plan"; facts: string; parts: string[] }
+  | { kind: "plan"; heard: string[]; facts: string; parts: string[]; waiting: boolean }
   | { kind: "looking"; step: number }
   | { kind: "step"; step: number; say: string; why: string; mark: Mark | null; from: [number, number]; action?: "click" | "double-click" | "drag" | "type" | "do"; to?: Rect | null; part?: { number: number; total: number; title: string } | null; window?: Rect }
   | { kind: "hit" }
@@ -88,7 +88,7 @@ export const engine = {
   tryVoice: () => invoke<void>("try_voice"),
   currentApp: () => invoke<WindowInfo | null>("current_app"),
   ask: (window: number | null, goal: string) => invoke<void>("ask_jack", { window, goal }),
-  tellLesson: (nudge: "next" | "wrong" | "pause" | "end") => invoke<void>("tell_lesson", { nudge }),
+  tellLesson: (nudge: "next" | "wrong" | "pause" | "end" | { add: string }) => invoke<void>("tell_lesson", { nudge }),
   setUp: (edition: string) => invoke<void>("set_up", { edition }),
   stopSetUp: () => invoke<void>("stop_set_up"),
   wearIcons: (size: number, icons: number[][], png: string) => invoke<void>("wear_icons", { size, icons, png }),
