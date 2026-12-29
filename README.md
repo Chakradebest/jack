@@ -11,6 +11,7 @@ Jack looks at the screen the way you do. It needs no plugin or special support f
 - **Teaches on screen.** Finds the real button, points at it, waits for you to click, then looks again.
 - **Plans whole projects.** Ask for a knob, a table or a circuit board, and Jack plans all the parts first, with real sizes, then leads you through them one by one.
 - **Watches for itself.** Drawing, typing and shortcuts count too: Jack sees when a step is done and goes on. You never have to say so.
+- **Lets you talk.** Explain what you want for minutes, with pauses to think.
 - **Never goes back to what failed.** If a way doesn't work, it finds a really different one.
 - **Knows popular apps.** Short built-in guides for Onshape, KiCad, Blender, DaVinci Resolve, Photoshop, After Effects, Premiere, Figma, Godot, Windows Settings and File Explorer. Add your own as a plain text file. Any other app is taught from what's on the screen.
 - **Courses.** Step-by-step paths for six creative apps, with progress. Name any other subject, and Jack makes a course for it.

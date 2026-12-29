@@ -1102,7 +1102,13 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
         tell(&s.app, picture_of(mark));
         // The words are there at once. Finding something without a name takes a moment longer.
         if let Some(looks) = project::to_point_at(&plan.say).filter(|_| plan.action == Action::Do) {
-            mark = grounding::by_sight(&s.ai, window, &shown, looks).await;
+            mark = match project::named(looks, &things) {
+                Some(thing) => Some(Mark {
+                    rect: thing.rect.grown(if thing.reported { 0 } else { 10 }),
+                    level: grounding::Level::Likely,
+                }),
+                None => grounding::by_sight(&s.ai, window, &shown, looks).await,
+            };
             if mark.is_some() {
                 show(&s.app, picture_of(mark));
             }

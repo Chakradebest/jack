@@ -277,3 +277,7 @@ Later that night the Mac version built, passed the same 64 checks, installed fro
 
 **A wrong pointer** was found and fixed: in Blender, a misread menu item lost against a box elsewhere with the same words. What has just appeared now always comes first.
 
+**In a real Onshape** (signed in, in Firefox): its title says "Part Studio" and never "Onshape", so Jack reads the site's address from the browser. Firefox's own menus are left out, and the toolbar's icons have no names at all, so the guide uses Onshape's documented shortcuts. The knob gets its 7-part plan, in 6.5 s with loading and 2.6 s without, and the pointer sits exactly on "Top". Nothing was clicked there, so the later steps are untried.
+
+**Long talk.** A minute of speech with ten pauses arrives complete. Before, Jack measured silence on the clock, which ran on while it was busy reading, and it stopped after 45 seconds and refused more than 500 letters.
+

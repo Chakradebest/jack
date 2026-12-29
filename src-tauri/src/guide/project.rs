@@ -5,6 +5,7 @@ use serde::Deserialize;
 
 use super::known;
 use super::route::Route;
+use crate::grounding::Candidate;
 use crate::models::ai::Ai;
 use crate::screen::Shot;
 
@@ -349,6 +350,20 @@ pub fn to_point_at(step: &str) -> Option<&str> {
     (what.len() > 3 && !vague.iter().any(|v| what.starts_with(v))).then_some(what)
 }
 
+/// "Top in the list on the left" starts with the name of something that can be read on the
+/// screen. Then its place is known exactly. `None` if there are two, or none.
+pub fn named<'a>(what: &str, things: &'a [Candidate]) -> Option<&'a Candidate> {
+    let starts = |t: &&Candidate| {
+        what.strip_prefix(t.name.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    };
+    let longest = things.iter().filter(starts).map(|t| t.name.len()).max()?;
+    let mut fits = things
+        .iter()
+        .filter(|t| t.name.len() == longest && starts(t));
+    fits.next().filter(|_| fits.next().is_none())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,6 +394,27 @@ mod tests {
         ] {
             assert!(!failed.has_step(new), "{new}");
         }
+    }
+
+    #[test]
+    fn a_name_that_can_be_read_is_exact() {
+        let thing = |name: &str| Candidate {
+            name: name.into(),
+            kind: "text",
+            rect: crate::grounding::Rect {
+                x: 0,
+                y: 0,
+                w: 9,
+                h: 9,
+            },
+            reported: false,
+        };
+        let list = [thing("Top"), thing("Front"), thing("New"), thing("New")];
+        let found = |what| named(what, &list).map(|t| t.name.as_str());
+        assert_eq!(found("Top in the list on the left"), Some("Top"));
+        assert_eq!(found("New at the top of the lower half"), None);
+        assert_eq!(found("the green check in the Extrude box"), None);
+        assert_eq!(found("Topology"), None);
     }
 
     #[test]
