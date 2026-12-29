@@ -1,8 +1,9 @@
 // Decides what spoken words mean. During a lesson, short phrases steer it.
-export type Nudge = "next" | "wrong" | "pause" | "end";
+export type Nudge = "next" | "wrong" | "pause" | "end" | "back";
 
 const PHRASES: [Nudge, RegExp][] = [
   ["end", /^(stop|end|cancel|quit|never ?mind)( (the )?(lesson|it))?$/],
+  ["back", /^((go |one step )?back( one step| a step)?|(the )?(previous|last)( step)?( again)?|(that was |you'?re (going )?)?too fast|slow down|again|repeat( that)?)$/],
   ["pause", /^(pause|wait|hold on|one (second|moment|sec))$/],
   ["wrong", /^(that'?s |that is |it'?s )?(wrong|not (right|it|working|there)|incorrect)$|^(it |that )?did(n'?t| not) work$|^look again$|^(no|not yet|no,? not yet|nope)$/],
   ["next", /^(yes|yeah|yep|perfect|next( step)?|done|start( it| now)?|begin|let'?s (go|start|begin|do it)|go( ahead)?|yes( please)?,? (start|go ahead)|(no,? )?(that'?s|that is) (all|it|everything)|sounds good|i('?ve| have)? ?(did|done) (it|that)|i'?m done|ok(ay)?( done| next)?|continue|resume|go on|carry on|got it|what'?s next|then what)$/],

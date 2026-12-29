@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowUp, Check, Mic, MicOff, PanelTop, Pause, Play, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowUp, Check, Mic, MicOff, PanelTop, Pause, Play, RotateCcw, Undo2, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { engine, on, type Ears, type Lesson, type Settings, type WindowInfo } from "./engine";
 import { drawIcon } from "./icon";
@@ -31,7 +31,7 @@ export default function Bar() {
   const words = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (mode === "idle" && !hearing) return void engine.shapeBar(0, 0);
-    if (hearing) return void engine.shapeBar(saying ? 420 : 190, 42);
+    if (hearing) return void engine.shapeBar(saying ? 450 : 220, 42);
     if (mode === "ask") return void engine.shapeBar(380, 42);
     // A plan is read before anything starts, so it gets the room it needs.
     const most = planned ? 420 : 190;
@@ -90,6 +90,8 @@ export default function Bar() {
     // Said before Jack has begun, so it belongs to what they already asked for.
     if (meant.goal && live && now.current.lesson?.kind === "plan") return add(meant.goal);
     if (meant.goal && live && now.current.lesson?.kind === "thinking") return begin(now.current.target, together(now.current.goal, meant.goal));
+    // In the middle of a step it may be a question, a problem or a change. Jack works that out.
+    if (meant.goal && live) return void engine.tellLesson({ add: meant.goal });
     if (meant.goal) begin(await engine.currentApp().catch(() => null), meant.goal);
   }
   // The listeners below are set up once, so they read the latest values from here.
@@ -107,6 +109,7 @@ export default function Bar() {
       }),
       listen<string>("hearing", (e) => setSaying(withoutName(e.payload))),
       listen<string>("heard", (e) => void now.current.onHeard(e.payload)),
+      listen<string>("new-wish", async (e) => begin(await engine.currentApp().catch(() => now.current.target), e.payload)),
       listen<number>("ear-level", (e) => level.current?.style.setProperty("scale", String(1 + e.payload * 0.9))),
       listen<Lesson>("lesson", ({ payload }) => {
         if (payload.kind === "ended") return setMode("idle");
@@ -199,7 +202,12 @@ export default function Bar() {
     return (
       <div className="bar" data-mode={mode} style={colour}>
         {grip}
-        <p className="bar-text flex-1" data-saying={!!saying}>{saying ? <bdi>{saying}</bdi> : ears === "listening" ? "I’m listening" : "One moment"}</p>
+        <p className="bar-text min-w-0 flex-1" data-saying={!!saying}>{saying ? <bdi>{saying}</bdi> : ears === "listening" ? "I’m listening" : "One moment"}</p>
+        {ears === "listening" && (
+          <button className="icon" aria-label="That’s everything" title="That’s everything, go ahead" onClick={() => void engine.finishTalking()}>
+            <Check />
+          </button>
+        )}
         {mic}
       </div>
     );
@@ -251,7 +259,7 @@ export default function Bar() {
           {lesson?.kind === "thinking" && (lesson.searching ? "Looking it up" : "Thinking")}
           {lesson?.kind === "answer" && lesson.say}
           {lesson?.kind === "plan" && (lesson.heard.length ? `I heard: ${lesson.heard.join(" · ")}` : `${lesson.parts.length} parts. ${lesson.facts}`)}
-          {lesson?.kind === "looking" && `Looking at ${target?.app}`}
+          {lesson?.kind === "looking" && (lesson.again ? "Finding another way" : `Looking at ${target?.app ?? "your app"}`)}
           {lesson?.kind === "step" && lesson.say}
           {lesson?.kind === "paused" && "Paused. Nothing is being looked at."}
           {lesson?.kind === "check" && "Is that what you wanted?"}
@@ -286,7 +294,7 @@ export default function Bar() {
             <input
               className="more"
               aria-label="Add or change something"
-              placeholder="Add or change something"
+              placeholder={ears === "waiting" ? "Keep talking, or type a change" : "Add or change something"}
               maxLength={4000}
               value={more}
               onChange={(e) => setMore(e.target.value)}
@@ -309,6 +317,9 @@ export default function Bar() {
           </button>
           <button className="icon" aria-label="That’s not right" title="That’s not right. Look again" onClick={() => void engine.tellLesson("wrong")}>
             <RotateCcw />
+          </button>
+          <button className="icon" aria-label="The step before" title="Too fast? Show the step before again" onClick={() => void engine.tellLesson("back")}>
+            <Undo2 />
           </button>
           <button className="icon" aria-label="Pause" title="Pause" onClick={() => void engine.tellLesson("pause")}>
             <Pause />

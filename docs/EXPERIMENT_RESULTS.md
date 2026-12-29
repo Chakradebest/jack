@@ -290,3 +290,13 @@ Later that night the Mac version built, passed the same 64 checks, installed fro
 **A whole try** ([listening.mjs](../tests/listening.mjs)): a rambling wish of five sentences keeps its 22 mm, 18 mm and the dent on top. Then "don't round the top edge, and make it 25 wide" changes just that, in 2 s. The first plan takes about 18 s with loading. Nothing starts before "start". The later steps of parts the AI adds itself, such as the dent, are untried.
 
 **Pauses.** After "and" or "with a" Jack waits 6 s, in a description at least 3.5 s, and after "next" still 1.9 s.
+
+## Endless talk, failures and detail
+
+**Freezing while someone talked.** Jack wrote down each stretch of speech on the same thread that listens, so its ears stopped meanwhile. That now happens on a thread of its own. Three minutes without one pause arrive complete (36 of 36 things), and listening never waits more than 4 ms. A ramble of 2,100 letters keeps every size and extra: it is taken in piece by piece, in one go the answer grew too long and was lost. While Jack thinks or shows a plan, people can go on talking without "Hey Jack". Tried with made voices, not with a real microphone.
+
+**After a failure** ([recover.mjs](../tests/recover.mjs)): Jack compares the screen from before and after, says what was left behind and how to clear it, usually with Ctrl+Z, then gets several ideas and weighs them in a second question. Tried with two mistakes made on purpose in Blender, and one "I can't find that".
+
+**Detail.** How exactly to do a step comes about 1.2 s after the step itself, so it holds nothing up. It is written by the small model from the picture, and may be wrong about where something is.
+
+**Pace.** Half done no longer counts as done at the second look; Jack says what is still missing. "Too fast" shows the step before again.

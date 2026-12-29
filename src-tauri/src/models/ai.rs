@@ -133,7 +133,7 @@ impl Ai {
             "response_format": { "type": "json_schema", "json_schema": { "name": "answer", "schema": shape } }
         });
         if let Some(online) = &self.online {
-            match online.ask(messages.clone(), extra.clone(), |_| ()).await {
+            match online.ask(messages.clone(), extra.clone(), 1, |_| ()).await {
                 Ok(answer) => return read_json(&answer),
                 Err(Trouble::Refused(why)) => return Err(why),
                 Err(Trouble::Unreachable) => {} // carry on with this computer
@@ -161,7 +161,12 @@ impl Ai {
                 }
             };
             let (local, in_use) = self.engine.get(&self.model).await?;
-            match local.ask(messages.clone(), extra.clone(), show).await {
+            // Another app may have filled the graphics card. Then it is slow, not broken.
+            let slack = [1, 4, 10][attempt - 1];
+            match local
+                .ask(messages.clone(), extra.clone(), slack, show)
+                .await
+            {
                 Ok(answer) => return Ok(answer),
                 Err(Trouble::Refused(why)) => return Err(why),
                 Err(Trouble::Unreachable) => {
@@ -194,7 +199,10 @@ impl Ai {
         }
         let answer = async {
             if let Some(online) = &self.online {
-                match online.ask(messages.clone(), json!({}), &mut on_text).await {
+                match online
+                    .ask(messages.clone(), json!({}), 1, &mut on_text)
+                    .await
+                {
                     Ok(_) => return Ok(Ending::Finished),
                     Err(Trouble::Refused(why)) => return Err(why),
                     Err(Trouble::Unreachable) => {}
@@ -259,6 +267,7 @@ impl Service {
         &self,
         messages: Vec<Value>,
         extra: Value,
+        slack: u64,
         mut on_text: impl FnMut(&str),
     ) -> Result<String, Trouble> {
         let mut body = json!({ "model": self.model, "messages": messages, "stream": true });
@@ -290,7 +299,7 @@ impl Service {
         // The engine normally begins within a second or two. A computer without a graphics card
         // needs longer to look at a picture.
         let patience = Duration::from_secs(match (self.here, self.quick) {
-            (true, true) => 7,
+            (true, true) => 7 * slack,
             (_, true) => 25,
             _ => 170,
         });

@@ -4,7 +4,7 @@ import { together, understand } from "./spoken";
 test.each([
   ["Done.", "next"], ["I did it!", "next"], ["I've done that", "next"], ["Okay, next.", "next"],
   ["That's not right.", "wrong"], ["It didn’t work.", "wrong"], ["Pause", "pause"], ["Hold on.", "pause"],
-  ["Yes!", "next"], ["Hey Jack, start.", "next"], ["Go ahead!", "next"], ["No, that's all.", "next"], ["Yes, start", "next"], ["Not yet.", "wrong"], ["Hey Jack, stop.", "end"], ["Never mind.", "end"],
+  ["Yes!", "next"], ["Go back.", "back"], ["That was too fast!", "back"], ["Hey Jack, previous step", "back"], ["Hey Jack, start.", "next"], ["Go ahead!", "next"], ["No, that's all.", "next"], ["Yes, start", "next"], ["Not yet.", "wrong"], ["Hey Jack, stop.", "end"], ["Never mind.", "end"],
 ])("in a lesson, %s means %s", (words, nudge) => {
   expect(understand(words, true)).toEqual({ nudge });
 });

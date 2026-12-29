@@ -8,7 +8,7 @@ mod route;
 #[cfg(test)]
 pub use known::knows;
 pub use known::{is_browser, place, read_own};
-use project::{Failed, Project, Verdict};
+use project::{Failed, Meaning, Project, Verdict};
 use route::Next;
 pub use route::Route;
 
@@ -39,6 +39,8 @@ const SETTLE: Duration = Duration::from_millis(1200);
 const STUCK: Duration = Duration::from_secs(22);
 /// How still they must be before Jack looks at what they did.
 const STILL: Duration = Duration::from_millis(850);
+/// The same, for a step with several things to do. They need a moment between those.
+const STILL_LONGER: Duration = Duration::from_millis(1600);
 
 /// What the person tells Jack during a lesson.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -50,7 +52,9 @@ pub enum Nudge {
     Wrong,
     Pause,
     End,
-    /// Something more for the plan. Only before the first step.
+    /// "That was too fast": the step before once more.
+    Back,
+    /// Whatever else they say. Before the first step it belongs to the plan.
     Add(String),
 }
 
@@ -81,6 +85,8 @@ pub enum Lesson {
     },
     Looking {
         step: usize,
+        /// Something failed, so it is working out another way. That takes longer.
+        again: bool,
     },
     Step {
         step: usize,
@@ -173,6 +179,10 @@ pub struct Setup {
     /// How much to explain: "action", "short" or "detailed".
     pub length: String,
     pub goal: String,
+    /// Every word of a very long wish. `goal` is then only the short version.
+    pub story: String,
+    /// And what it is about, without any details. Used once, to find the right plan.
+    pub thing: String,
     /// The app they are in, if Jack may look at it.
     pub window: Option<isize>,
     pub name: String,
@@ -211,6 +221,8 @@ pub struct Setup {
 enum After {
     Clicked,
     Said(Nudge),
+    /// They said something in their own words, and this is what it meant.
+    Told(Meaning, String),
     /// The screen no longer looks the way it did when the step was given.
     Changed,
     Closed,
@@ -239,6 +251,14 @@ pub async fn teach(mut s: Setup) -> Option<bool> {
 }
 
 fn tell(app: &AppHandle, news: Lesson) {
+    // While Jack is thinking or waiting for a start, people go on talking. That still counts.
+    let more = match &news {
+        Lesson::Thinking { .. } | Lesson::Plan { waiting: true, .. } => {
+            Some(Instant::now() + Duration::from_secs(60))
+        }
+        _ => None,
+    };
+    *app.state::<crate::Jack>().ears.more_until.lock().unwrap() = more;
     say_aloud(app, &news);
     show(app, news);
 }
@@ -363,6 +383,12 @@ async fn respond(s: &mut Setup) -> Result<Option<Lesson>, String> {
         }
     }
     tell(&s.app, Lesson::Thinking { searching: false });
+    if s.goal.len() > project::LONG {
+        if let Some((thing, short)) = project::in_short(&s.ai, &s.name, &s.goal).await {
+            s.thing = thing;
+            s.story = std::mem::replace(&mut s.goal, short);
+        }
+    }
     // Search while thinking, so it costs no extra time. Only when an app is open, because
     // then it is most likely a task.
     let question = format!("{} {} how to", s.name, s.goal);
@@ -377,10 +403,8 @@ async fn respond(s: &mut Setup) -> Result<Option<Lesson>, String> {
             return one_task(s).await;
         }
         Known::Project(plan) => {
-            let project = {
-                let name = plan.name;
-                project::fit(&s.ai, &s.name, name, Project::from_guide(plan), &s.goal).await
-            };
+            let name = plan.name;
+            let project = take_in(s, name, Project::from_guide(plan)).await;
             return job(s, project).await;
         }
         Known::Task if clearly_a_task(&s.goal) => return one_task(s).await,
@@ -488,16 +512,16 @@ async fn known_way(s: &mut Setup) -> Known {
     if s.window.is_none() {
         return Known::Unsure;
     }
+    let wish = match s.thing.is_empty() {
+        true => s.goal.clone(),
+        false => std::mem::take(&mut s.thing),
+    };
     let text = serde_json::json!({ "type": "string", "maxLength": 80 });
     let guide = s.guide.unwrap_or_default();
     let ways: Vec<_> = known::ways(guide).collect();
     let mut projects: Vec<_> = known::projects(guide).collect();
     // Said exactly as in the guide.
-    let said = s
-        .goal
-        .trim()
-        .trim_end_matches(['.', '!', '?'])
-        .to_lowercase();
+    let said = wish.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
     if let Some((_, way)) = ways.iter().find(|(name, _)| name.to_lowercase() == said) {
         return Route::from_guide(way, guide).map_or(Known::Task, Known::Way);
     }
@@ -517,7 +541,7 @@ async fn known_way(s: &mut Setup) -> Known {
              - same: true only if doing that one task gives them all of their wish and nothing else. \
              False if it does something different, only a part, or if they ask a question instead.",
             s.name,
-            s.goal,
+            wish,
             names.join("\n- ")
         );
         let shape = serde_json::json!({
@@ -538,7 +562,7 @@ async fn known_way(s: &mut Setup) -> Known {
         };
         #[cfg(debug_assertions)]
         if std::env::var_os("JACK_PLANS").is_some() {
-            println!("    \"{}\": {task}, same {same}", s.goal);
+            println!("    \"{}\": {task}, same {same}", wish);
         }
         found = projects.iter().position(|p| p.name == task);
         if let Some(i) = found.filter(|_| same) {
@@ -559,7 +583,7 @@ async fn known_way(s: &mut Setup) -> Known {
          - size: \"project\" if that is a whole new thing which takes three or more stages, such as an \
          object, a bracket, a video, a page or a circuit. \"task\" if it is one change, tool, effect \
          or setting. \"question\" if they only want to know something, or just talk.",
-        s.name, s.goal
+        s.name, wish
     );
     let shape = serde_json::json!({
         "type": "object",
@@ -599,7 +623,10 @@ async fn one_task(s: &mut Setup) -> Result<Option<Lesson>, String> {
 }
 
 async fn plan_and_do(s: &mut Setup) -> Result<Option<Lesson>, String> {
-    let project = plan(s, "").await?;
+    let mut project = plan(s, "").await?;
+    if !s.story.is_empty() {
+        project = take_in(s, "", project).await;
+    }
     job(s, project).await
 }
 
@@ -634,6 +661,25 @@ fn show_plan(s: &Setup, project: &Project, waiting: bool) {
     tell(&s.app, news);
 }
 
+/// Fits a plan to everything they said, however long that was.
+async fn take_in(s: &Setup, name: &str, mut project: Project) -> Project {
+    let all = if s.story.is_empty() {
+        &s.goal
+    } else {
+        &s.story
+    };
+    let pieces = project::pieces(all);
+    let last = pieces.len();
+    for (i, piece) in (1..).zip(&pieces) {
+        project = project::fit(&s.ai, &s.name, name, project, piece, last > 1).await;
+        if i < last {
+            // They can follow along while it goes through a long story.
+            show_plan(s, &project, false);
+        }
+    }
+    project
+}
+
 /// Leads them through a whole job, part by part. Only they can say that it is what they had in
 /// mind, so they are asked once, at the very end. If it isn't, the rest is planned again.
 async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, String> {
@@ -644,16 +690,26 @@ async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, Stri
         match s.nudges.recv().await {
             Some(Nudge::Next) => break,
             Some(Nudge::End) | None => return Ok(None),
-            Some(Nudge::Wrong | Nudge::Pause) => {}
+            Some(Nudge::Wrong | Nudge::Pause | Nudge::Back) => {}
             Some(Nudge::Add(more)) => {
                 tell(&s.app, Lesson::Thinking { searching: false });
                 // Only what is new is worked in, so nothing they said before can get lost.
-                project = project::fit(&s.ai, &s.name, "", project, &more).await;
+                for piece in project::pieces(&more) {
+                    project = project::fit(
+                        &s.ai,
+                        &s.name,
+                        "",
+                        project,
+                        &piece,
+                        more.len() > project::LONG,
+                    )
+                    .await;
+                }
                 s.goal = format!("{}. {more}", s.goal.trim_end_matches(['.', '!', '?']));
             }
         }
     }
-    let goal = s.goal.clone();
+    let mut goal = s.goal.clone();
     let mut finished: Vec<String> = Vec::new();
     for round in 0..4 {
         let titles: Vec<String> = project.parts.iter().map(|p| p.title.clone()).collect();
@@ -697,6 +753,8 @@ async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, Stri
         if goal_reached(s, &shot).await? {
             return Ok(Some(well_done()));
         }
+        // They may have said what is wrong.
+        goal.clone_from(&s.goal);
         let so_far = format!(
             "Finished so far:\n- {}\nThey say it isn't complete yet. The picture shows how it looks now. \
              Plan only what is still missing, in a different way than before.",
@@ -948,6 +1006,10 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
     let mut last_name: Option<String> = None;
     // How often it looked unfinished although every step was done.
     let mut doubts = 0;
+    // The screen from before something that failed, and what that was.
+    let mut trouble: Option<(Shot, String)> = None;
+    // Where the way was before each step, for going back.
+    let mut trail: Vec<Route> = Vec::new();
     for step in 1..=MOST_STEPS {
         if !screen::is_open(window) {
             return Err(format!(
@@ -955,13 +1017,52 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                 s.name
             ));
         }
-        tell(&s.app, Lesson::Looking { step });
+        tell(&s.app, Lesson::Looking { step, again: false });
         let (shot, mut things) = blocking(move || {
             let shot = screen::capture(window)?;
             let things = grounding::candidates(window, &shot);
             Ok::<_, String>((shot, things))
         })
         .await??;
+        // Whatever a failed step left behind has to go first, or the next try fails as well.
+        if let Some((before, tried)) = trouble.take().filter(|(b, _)| !shot.looks_like(b)) {
+            let guide = s.guide.map_or("Nothing special.", known::basics);
+            let mess = project::clean_up(&s.ai, &s.name, guide, &tried, &before, &shot).await;
+            if let Some((say, why)) = mess {
+                let fix = Lesson::Step {
+                    step,
+                    say: say.clone(),
+                    why,
+                    mark: None,
+                    from: pointer(),
+                    action: Action::Do,
+                    to: None,
+                    part: s.part.clone(),
+                    window: screen::frame_of(window),
+                };
+                tell(&s.app, fix.clone());
+                let after = wait(
+                    s,
+                    None,
+                    Action::Do,
+                    &shot,
+                    Some(&say),
+                    Shown::new(fix, None),
+                )
+                .await?;
+                if matches!(
+                    after,
+                    After::Closed | After::Said(Nudge::End | Nudge::Pause)
+                ) {
+                    return Ok(None);
+                }
+                history.push(format!(
+                    "{say} (to clean up after \"{tried}\", which failed)"
+                ));
+                previous = None;
+                continue;
+            }
+        }
         // The web never holds up a step: its notes join in as soon as they are there.
         if s.looking.as_ref().is_some_and(|l| l.inner().is_finished()) {
             if let Some(looking) = s.looking.take() {
@@ -991,8 +1092,7 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                     // The model says too easily that a goal is reached. So it must name what is
                     // different from the start, and if it stays in doubt, the person decides.
                     let before = start.as_ref().unwrap_or(before);
-                    let verdict =
-                        project::judge(&s.ai, &s.name, &s.goal, &s.see, before, &shot).await;
+                    let verdict = judge(s, before, &shot).await;
                     doubts += 1;
                     if verdict == Some(Verdict::Done)
                         || doubts > 2 && goal_reached(s, &shot).await?
@@ -1001,17 +1101,24 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                     }
                     last.push_str(NOT_YET);
                     if verdict == Some(Verdict::No) {
+                        trouble = Some((before.clone(), route.words()));
                         failed.add(&route.words(), &route, None);
                     }
                     // It worked, but there is more to do, perhaps the very same again.
                     used.clear();
                     route = Route::default();
-                    tell(&s.app, Lesson::Looking { step });
+                    tell(&s.app, Lesson::Looking { step, again: false });
                 }
+                trail.push(route.clone());
                 next = route.next(old, &things);
             }
         } else if previous.is_none() {
+            trail.push(route.clone());
             next = route.next(&[], &things);
+        }
+        if trouble.is_some() {
+            previous = None;
+            continue;
         }
         things.retain(|t| !failed.has_name(&t.name));
         let mut known = true;
@@ -1049,10 +1156,15 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                 match plan {
                     Some(plan) => plan,
                     None => {
+                        tell(&s.app, Lesson::Looking { step, again: true });
                         let mut new = None;
-                        for steps in other_ways(s, &things, &failed, &picture).await? {
-                            let mut way = Route::from_model(steps, true);
-                            let plan = first_step(&mut way, &mut things);
+                        for other in other_ways(s, &things, &failed, &picture).await? {
+                            let mut way = Route::from_model(other.steps, true);
+                            let mut plan = first_step(&mut way, &mut things);
+                            let idea = other.idea.trim().trim_end_matches('.');
+                            if !idea.is_empty() {
+                                plan.why = format!("Let’s try it another way: {idea}.");
+                            }
                             // What it comes down to on this screen must be new as well.
                             if !failed.has_step(&plan.say) {
                                 new = Some((way, plan));
@@ -1068,7 +1180,9 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
         };
         plan.completes = route.is_complete();
         if let Some(keys) = route.shortcut().filter(|_| s.length != "action") {
-            plan.why = format!("Next time, you can press {keys}.");
+            plan.why = format!("{} Next time, you can press {keys}.", plan.why)
+                .trim()
+                .into();
         }
         // Something without a readable name: its own words still say what to look for.
         if plan.number < 0 && plan.looks.trim().is_empty() {
@@ -1081,13 +1195,13 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
             .map(|t| t.name.clone());
         if !known && name.as_ref().is_some_and(|n| used.contains(n)) {
             let before = start.as_ref().unwrap_or(&shot);
-            let verdict = project::judge(&s.ai, &s.name, &s.goal, &s.see, before, &shot).await;
+            let verdict = judge(s, before, &shot).await;
             if verdict == Some(Verdict::Done) {
                 return Ok(Some(Finish::Likely));
             }
             used.clear();
             history.push(NOT_YET.trim().into());
-            tell(&s.app, Lesson::Looking { step });
+            tell(&s.app, Lesson::Looking { step, again: false });
         }
         let (action, place) = (plan.action, plan.drop_on.clone());
         let instruction = move |name: &str| match action {
@@ -1148,6 +1262,22 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
             window: screen::frame_of(window),
         };
         tell(&s.app, picture_of(mark));
+        // How exactly to do it comes a moment later, so the step itself never has to wait.
+        let words = match s.length.as_str() {
+            "action" => 0,
+            "detailed" => 50,
+            _ => 26,
+        };
+        let detail = (words > 0).then(|| {
+            let (ai, app, picture) = (s.ai.clone(), s.name.clone(), shown.clone());
+            let guide = s.guide.map_or("Nothing special.", known::basics);
+            let goal = format!("{} {}", s.goal, s.see);
+            let say = plan.say.clone();
+            tauri::async_runtime::spawn(async move {
+                let picture = [picture.for_the_model().png_base64().ok()?];
+                project::explain(&ai, &app, guide, &goal, &say, words, &picture).await
+            })
+        });
         // The words are there at once. Finding something without a name takes a moment longer.
         if let Some(looks) = project::to_point_at(&plan.say).filter(|_| plan.action == Action::Do) {
             mark = match project::named(looks, &things) {
@@ -1164,14 +1294,21 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
         // A click on something Jack points at is noticed at once. Anything else is watched.
         let clear = mark.is_some() && matches!(plan.action, Action::Click | Action::DoubleClick);
         let asked = (!clear).then_some(plan.say.as_str());
-        let after = wait(s, mark, plan.action, &shown, asked).await?;
+        let on_show = Shown::new(picture_of(mark), detail);
+        let after = wait(s, mark, plan.action, &shown, asked, on_show).await?;
         if start.is_none() {
             start = Some(shown.clone());
+        }
+        // What went wrong may have left something behind.
+        if after == After::Said(Nudge::Wrong)
+            || matches!(after, After::Told(Meaning::Trouble, _) | After::Changed)
+        {
+            trouble = Some((shown.clone(), plan.say.clone()));
         }
         previous = Some((shown, things));
         by_hand = plan.action == Action::Do;
         let followed = matches!(after, After::Clicked | After::Said(Nudge::Next));
-        if after == After::Said(Nudge::Wrong) {
+        if after == After::Said(Nudge::Wrong) || matches!(after, After::Told(Meaning::Trouble, _)) {
             failed.add(&plan.say, &route, name.as_deref());
         }
         // The route only holds while they follow it.
@@ -1181,6 +1318,8 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
             route = Route::default();
             if after == After::Changed {
                 if let Some(way) = once_more.take() {
+                    // Once more from the start, so there is no mess yet.
+                    trouble = None;
                     route = way;
                     used.clear();
                 } else {
@@ -1201,13 +1340,31 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
                 "You said: {} THIS WAS WRONG or did not work.",
                 plan.say
             )),
+            After::Told(Meaning::Trouble, words) => history.push(format!(
+                "You said: {} THIS DID NOT WORK. They say: \"{words}\"",
+                plan.say
+            )),
+            After::Told(_, words) => {
+                // What they are making has changed. Everything from here on should know.
+                s.whole = format!("{} They also said: \"{words}\".", s.whole);
+                history.push(format!(
+                    "They said: \"{words}\". Do that now if it belongs here."
+                ));
+                (previous, expected) = (None, false);
+            }
+            After::Said(Nudge::Back) => {
+                // This step's place on the way, and the one of the step before.
+                let now = trail.pop();
+                route = trail.pop().or(now).unwrap_or_default();
+                used.pop();
+                history.pop();
+                (previous, expected) = (None, false);
+            }
             After::Changed => history.push(format!(
                 "You said: {} It didn't happen, or they did something else.",
                 plan.say
             )),
-            After::Closed | After::Said(Nudge::End | Nudge::Pause | Nudge::Add(_)) => {
-                return Ok(None)
-            }
+            After::Closed | After::Said(_) => return Ok(None),
         }
     }
     Err(
@@ -1242,7 +1399,7 @@ async fn other_ways(
     things: &[Candidate],
     failed: &Failed,
     picture: &[String],
-) -> Result<Vec<Vec<String>>, String> {
+) -> Result<Vec<project::Way>, String> {
     let names: Vec<&str> = things
         .iter()
         .take(MOST_THINGS)
@@ -1366,8 +1523,12 @@ const NOT_YET: &str = " They say the goal is NOT reached yet, so something is mi
 /// Asks the person, because the model can't be trusted to judge it.
 async fn goal_reached(s: &mut Setup, shot: &Shot) -> Result<bool, String> {
     tell(&s.app, Lesson::Check);
-    match wait(s, None, Action::Type, shot, None).await? {
-        After::Said(Nudge::Next) => Ok(true),
+    match wait(s, None, Action::Type, shot, None, Shown::nothing()).await? {
+        After::Said(Nudge::Next) | After::Told(Meaning::Done, _) => Ok(true),
+        After::Told(_, words) => {
+            s.goal = format!("{}. {words}", s.goal.trim_end_matches(['.', '!', '?']));
+            Ok(false)
+        }
         After::Closed => Err(format!("{} was closed or minimised.", s.name)),
         _ => Ok(false),
     }
@@ -1378,6 +1539,76 @@ fn looks_changed(before: &Shot, now: &Shot, window: isize, mark: Rect) -> bool {
     before.difference(now, mark.moved(-frame.x, -frame.y).grown(6)) > 12
 }
 
+async fn judge(s: &Setup, before: &Shot, now: &Shot) -> Option<Verdict> {
+    let judged = project::judge(&s.ai, &s.name, &s.goal, &s.see, before, now).await;
+    judged.map(|j| j.verdict)
+}
+
+/// The step on the screen, whose words may still change: when the details are ready, when
+/// something is missing, or as the answer to a question.
+struct Shown {
+    step: Option<Lesson>,
+    detail: Option<tauri::async_runtime::JoinHandle<Option<String>>>,
+}
+
+impl Shown {
+    fn new(step: Lesson, detail: Option<tauri::async_runtime::JoinHandle<Option<String>>>) -> Self {
+        Self {
+            step: Some(step),
+            detail,
+        }
+    }
+
+    fn nothing() -> Self {
+        Self {
+            step: None,
+            detail: None,
+        }
+    }
+
+    fn say(&self) -> String {
+        match &self.step {
+            Some(Lesson::Step { say, .. }) => say.clone(),
+            _ => "Is that what you wanted?".into(),
+        }
+    }
+
+    /// Changes the words below the step, and says only those.
+    fn explain(&mut self, app: &AppHandle, words: &str, add: bool, at: Option<Mark>) {
+        let Some(Lesson::Step { why, mark, .. }) = &mut self.step else {
+            return;
+        };
+        *why = match add && !why.is_empty() {
+            // Why it is a new way comes first, a tip for next time last.
+            true if why.starts_with("Next time") => format!("{words} {why}"),
+            true => format!("{why} {words}"),
+            false => words.to_string(),
+        };
+        *mark = at;
+        if let Some(step) = self.step.clone() {
+            show(app, step);
+        }
+        let jack = app.state::<crate::Jack>();
+        if let Ok(settings) = Settings::read(&jack.store) {
+            // The step itself may still be spoken. Its details never cut that off.
+            let talks = *jack.ears.jack_talks.lock().unwrap();
+            if settings.on("speak") && !(add && talks.is_some_and(|t| t > Instant::now())) {
+                let words = vec![(words.to_string(), Feeling::Gentle)];
+                jack.voice.say(words, voice::Choice::from(&settings));
+            }
+        }
+    }
+}
+
+impl Drop for Shown {
+    /// The details of a step they have already done would only be in the way.
+    fn drop(&mut self) {
+        if let Some(detail) = self.detail.take() {
+            detail.abort();
+        }
+    }
+}
+
 /// Waits for the person, keeping the mark honest the whole time.
 async fn wait(
     s: &mut Setup,
@@ -1385,6 +1616,7 @@ async fn wait(
     action: Action,
     shown: &Shot,
     asked: Option<&str>,
+    mut on_show: Shown,
 ) -> Result<After, String> {
     let window = s.window.ok_or("There is no app to look at.")?;
     let mut frame = screen::frame_of(window);
@@ -1401,8 +1633,23 @@ async fn wait(
     let mut seen: Option<Shot> = None;
     let mut unrelated = 0;
     let mut halfway: Option<Instant> = None;
+    let mut halves = 0;
+    let several = asked.is_some_and(|a| a.contains(", ") || a.contains(" and "));
+    let still = if several { STILL_LONGER } else { STILL };
     loop {
         tokio::time::sleep(TICK).await;
+        if on_show
+            .detail
+            .as_ref()
+            .is_some_and(|d| d.inner().is_finished())
+        {
+            if let Some(Ok(Some(how))) = match on_show.detail.take() {
+                Some(detail) => Some(detail.await),
+                None => None,
+            } {
+                on_show.explain(&s.app, &how, true, mark);
+            }
+        }
         match s.nudges.try_recv() {
             Ok(Nudge::Pause) => {
                 tell(&s.app, Lesson::Paused);
@@ -1412,7 +1659,28 @@ async fn wait(
                     Some(_) => After::Changed,
                 });
             }
-            Ok(Nudge::Add(_)) => {}
+            Ok(Nudge::Add(words)) => {
+                let say = on_show.say();
+                let now = blocking(move || screen::capture(window)).await??;
+                let picture = [now.for_the_model().png_base64()?];
+                let goal = format!("{} {}", s.goal, s.whole);
+                let said = project::understand(&s.ai, &s.name, &goal, &say, &words, &picture).await;
+                match said {
+                    Some(r) if r.means == Meaning::Question && !r.reply.trim().is_empty() => {
+                        on_show.explain(&s.app, r.reply.trim(), false, mark);
+                    }
+                    Some(r) if r.means == Meaning::Done && on_show.step.is_some() => {
+                        return Ok(After::Said(Nudge::Next));
+                    }
+                    Some(r) if r.means == Meaning::New => {
+                        // The bar asks again with it, and that ends this lesson.
+                        let _ = s.app.emit("new-wish", words);
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        return Ok(After::Said(Nudge::End));
+                    }
+                    r => return Ok(After::Told(r.map_or(Meaning::Trouble, |r| r.means), words)),
+                }
+            }
             Ok(said) => return Ok(After::Said(said)),
             Err(mpsc::error::TryRecvError::Disconnected) => return Ok(After::Said(Nudge::End)),
             Err(mpsc::error::TryRecvError::Empty) => {}
@@ -1483,11 +1751,11 @@ async fn wait(
         // Drawing, typing and shortcuts: once they are still, see whether it is done.
         if let Some(asked) = asked.filter(|_| !hidden || testing) {
             let acted = match platform::idle().filter(|_| !testing) {
-                Some(idle) => idle >= STILL && Instant::now().checked_sub(idle) > Some(looked_at),
-                None => looked_at.elapsed() > STILL * 2,
+                Some(idle) => idle >= still && Instant::now().checked_sub(idle) > Some(looked_at),
+                None => looked_at.elapsed() > still * 2,
             };
             // It looked half done and they stopped there, so it deserves a second look.
-            let again = halfway.is_some_and(|t: Instant| t.elapsed() > STILL * 3);
+            let again = halfway.is_some_and(|t: Instant| t.elapsed() > still * 3);
             // They are there and trying, but nothing happens.
             let there = testing || platform::idle().is_none_or(|idle| idle < STUCK / 2);
             if seen.is_none() && began.elapsed() > STUCK && there {
@@ -1497,10 +1765,19 @@ async fn wait(
                 looked_at = Instant::now();
                 let fresh = blocking(move || screen::capture(window)).await??;
                 if again || !fresh.looks_like(seen.as_ref().unwrap_or(shown)) {
-                    let verdict = project::judge(&s.ai, &s.name, asked, "", shown, &fresh).await;
-                    if verdict == Some(Verdict::Done) || again && verdict == Some(Verdict::Partly) {
+                    let judged = project::judge(&s.ai, &s.name, asked, "", shown, &fresh).await;
+                    let verdict = judged.as_ref().map(|j| j.verdict);
+                    // Half done isn't done. Only if it looks that way three times is Jack
+                    // probably wrong, and then it shouldn't hold them up.
+                    halves += i32::from(verdict == Some(Verdict::Partly));
+                    if verdict == Some(Verdict::Done) || halves > 2 {
                         tell(&s.app, Lesson::Hit);
                         return Ok(After::Clicked);
+                    }
+                    let missing = judged.map(|j| j.missing).unwrap_or_default();
+                    if verdict == Some(Verdict::Partly) && !missing.trim().is_empty() {
+                        let hint = format!("Almost. Still to do: {}", missing.trim());
+                        on_show.explain(&s.app, &hint, false, mark);
                     }
                     halfway = (verdict == Some(Verdict::Partly)).then(Instant::now);
                     unrelated = match verdict {

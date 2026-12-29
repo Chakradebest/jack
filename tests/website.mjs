@@ -9,7 +9,7 @@ import { check, sleep, withJack } from "./harness.mjs";
 const folder = mkdtempSync(join(tmpdir(), "jack-website-"));
 const page = join(folder, "page.html");
 writeFileSync(page, `<title>Test knob | Part Studio 1</title><body style="margin:0;font:14px sans-serif"><div style="background:#ddd;padding:8px">Sketch &nbsp; Search tools...</div><div style="padding:12px">Features (4)<br>Default geometry<br>&nbsp;Origin<br>&nbsp;Top<br>&nbsp;Front<br>&nbsp;Right<br><br>Parts (0)</div>`);
-const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", [`--user-data-dir=${join(folder, "profile")}`, "--no-first-run", "--new-window", "--window-size=1300,850", `file:///${page.replaceAll("\\", "/")}`]);
+const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", [`--user-data-dir=${join(folder, "profile")}`, "--no-first-run", "--inprivate", "--new-window", "--window-size=1300,850", `file:///${page.replaceAll("\\", "/")}`]);
 try {
   await sleep(4500);
   await withJack(async ({ bar }) => {

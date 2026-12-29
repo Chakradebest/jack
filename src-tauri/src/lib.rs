@@ -508,6 +508,12 @@ fn get_ready(app: &AppHandle) {
     }
 }
 
+/// They have said everything, so Jack needn't wait for a pause.
+#[tauri::command]
+fn finish_talking(jack: State<'_, Jack>) {
+    jack.ears.done.store(true, Ordering::SeqCst);
+}
+
 /// Hold to dictate: the words are typed into the app in front.
 fn dictate_key(app: &AppHandle, down: bool) {
     let jack = app.state::<Jack>();
@@ -627,6 +633,8 @@ fn begin(
         ai: Ai::new(jack.engine.clone(), &options)?,
         length: options.get("text_length").into(),
         goal,
+        story: String::new(),
+        thing: String::new(),
         window: info.as_ref().map(|i| i.id as isize),
         guide: known,
         name: place,
@@ -954,7 +962,7 @@ pub fn run() {
                 stop: watch::channel(0).0,
                 wishes: watch::channel(0).0,
                 last_app: AtomicIsize::new(0),
-                voice: voice::Voice::new(),
+                voice: voice::Voice::new(hearing.jack_talks.clone()),
                 ears: hearing.clone(),
                 ear_state: Mutex::new(ears::State::Off),
                 talk_key_down: Mutex::default(),
@@ -1034,6 +1042,7 @@ pub fn run() {
             has_key,
             try_voice,
             shape_bar,
+            finish_talking,
             windows_to_look_at,
             look_at,
             forget_picture,

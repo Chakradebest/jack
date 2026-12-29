@@ -35,7 +35,7 @@ export type Lesson =
   | { kind: "thinking"; searching: boolean }
   | { kind: "answer"; say: string; sources: string[]; next: string[] }
   | { kind: "plan"; heard: string[]; facts: string; parts: string[]; waiting: boolean }
-  | { kind: "looking"; step: number }
+  | { kind: "looking"; step: number; again: boolean }
   | { kind: "step"; step: number; say: string; why: string; mark: Mark | null; from: [number, number]; action?: "click" | "double-click" | "drag" | "type" | "do"; to?: Rect | null; part?: { number: number; total: number; title: string } | null; window?: Rect }
   | { kind: "hit" }
   | { kind: "hidden"; hidden: boolean }
@@ -88,7 +88,8 @@ export const engine = {
   tryVoice: () => invoke<void>("try_voice"),
   currentApp: () => invoke<WindowInfo | null>("current_app"),
   ask: (window: number | null, goal: string) => invoke<void>("ask_jack", { window, goal }),
-  tellLesson: (nudge: "next" | "wrong" | "pause" | "end" | { add: string }) => invoke<void>("tell_lesson", { nudge }),
+  tellLesson: (nudge: "next" | "wrong" | "pause" | "end" | "back" | { add: string }) => invoke<void>("tell_lesson", { nudge }),
+  finishTalking: () => invoke<void>("finish_talking"),
   setUp: (edition: string) => invoke<void>("set_up", { edition }),
   stopSetUp: () => invoke<void>("stop_set_up"),
   wearIcons: (size: number, icons: number[][], png: string) => invoke<void>("wear_icons", { size, icons, png }),

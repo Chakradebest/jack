@@ -13,6 +13,8 @@ Jack looks at the screen the way you do. It needs no plugin or special support f
 - **Watches for itself.** Drawing, typing and shortcuts count too: Jack sees when a step is done and goes on. You never have to say so.
 - **Lets you talk.** Explain what you want for minutes, with pauses to think. Your words appear as you speak.
 - **Listens before it starts.** For a bigger job it shows what it heard and the plan with your sizes in it. Add or change anything, then say “start”.
+- **Cleans up mistakes.** If a step goes wrong, it says what was left behind and how to undo it, then weighs other ways.
+- **Goes at your pace.** It explains each step in detail. Ask a question in the middle, or say “too fast” to see the last step again.
 - **Never goes back to what failed.** If a way doesn't work, it finds a really different one.
 - **Knows popular apps.** Short built-in guides for Onshape, KiCad, Blender, DaVinci Resolve, Photoshop, After Effects, Premiere, Figma, Godot, Windows Settings and File Explorer. Add your own as a plain text file. Any other app is taught from what's on the screen.
 - **Courses.** Step-by-step paths for six creative apps, with progress. Name any other subject, and Jack makes a course for it.

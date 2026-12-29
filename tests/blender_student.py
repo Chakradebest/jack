@@ -71,7 +71,7 @@ def tick():
             press(key)
     elif command == "is":
         area = next(a for a in bpy.context.window_manager.windows[0].screen.areas if a.type == "VIEW_3D")
-        names = {"D": bpy.data, "O": bpy.context.view_layer.objects, "view": area.spaces[0].region_3d}
+        names = {"D": bpy.data, "C": bpy.context, "O": bpy.context.view_layer.objects, "view": area.spaces[0].region_3d}
         print("IS", bool(eval(rest, names)), flush=True)
     elif command == "say":
         print("IS", eval(rest, {"D": bpy.data, "O": bpy.context.view_layer.objects, "W": bpy.context.window_manager}), flush=True)

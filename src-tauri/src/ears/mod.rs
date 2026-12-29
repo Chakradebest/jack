@@ -5,6 +5,7 @@
 
 mod spell;
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -40,21 +41,35 @@ fn patience(samples: usize, words: &str) -> Duration {
         "would", "help",
     ];
     let words: Vec<String> = words.split_whitespace().map(bare).collect();
+    // They say themselves that this was all.
+    let end = words.join(" ");
+    let over = [
+        "thats all",
+        "thats it",
+        "thats everything",
+        "go ahead",
+        "start now",
+    ];
+    if over.iter().any(|o| end.ends_with(o)) {
+        return Duration::from_millis(900);
+    }
     let by_length = match samples as f32 / RATE as f32 {
         ..4.5 => 1900,
-        ..12.0 => 3000,
-        _ => 4500,
+        ..12.0 => 3500,
+        _ => 6000,
     };
     let least = if words.len() > 1 && words.last().is_some_and(|w| MORE.contains(&w.as_str())) {
-        6000
+        8000
     } else if words.len() > 3 && words.iter().any(|w| WISH.contains(&w.as_str())) {
-        3500
+        4000
     } else {
         0
     };
     Duration::from_millis(by_length.max(least))
 }
 
+/// Jack's voice hangs in the room for a moment.
+const ECHO: Duration = Duration::from_millis(700);
 const GIVE_UP: Duration = Duration::from_secs(8);
 /// Only so that a forgotten microphone doesn't stay open for ever.
 const LONGEST: Duration = Duration::from_secs(60 * 60);
@@ -101,6 +116,13 @@ pub struct Switches {
     pub wake_word: AtomicBool,
     pub holding: AtomicBool,
     pub cancel: AtomicBool,
+    /// They pressed the button that says they have finished talking.
+    pub done: AtomicBool,
+    /// Until then, whatever they say belongs to what they asked for, without "Hey Jack". Set
+    /// while Jack thinks or shows a plan, when people go on talking.
+    pub more_until: Mutex<Option<Instant>>,
+    /// When Jack's own voice ends, so that it never listens to itself.
+    pub jack_talks: Arc<Mutex<Option<Instant>>>,
 }
 
 /// One thing the person is saying, from start to end.
@@ -108,8 +130,9 @@ struct Turn {
     held: bool,
     /// What hasn't been turned into text yet.
     sound: Vec<f32>,
-    /// The text so far, and how many samples it came from.
+    /// The text so far, what is still being read, and how many samples that came from.
     words: String,
+    reading: VecDeque<mpsc::Receiver<String>>,
     heard: usize,
     /// There is a voice in what hasn't been turned into text yet.
     voiced: bool,
@@ -119,11 +142,49 @@ struct Turn {
     silence: Option<usize>,
     /// They said only "Hey Jack" and then paused, so Jack is still waiting for the rest.
     waited: bool,
+    /// They went on without saying "Hey Jack" again.
+    follows: bool,
 }
 
 /// Starts listening on its own thread, following the switches from then on.
 pub fn start(switches: Arc<Switches>, tell: impl Fn(News) + Send + 'static) {
     std::thread::spawn(move || Ears::new(switches, tell).run());
+}
+
+/// Turns sound into text on a thread of its own. It takes a second or two for a long stretch,
+/// and meanwhile the ears have to go on listening.
+struct Reader(mpsc::Sender<(Vec<f32>, mpsc::Sender<String>)>);
+
+impl Reader {
+    fn start() -> Self {
+        let (ask, asked) = mpsc::channel::<(Vec<f32>, mpsc::Sender<String>)>();
+        std::thread::spawn(move || {
+            let mut reader: Option<OfflineRecognizer> = None;
+            loop {
+                match asked.recv_timeout(REST_AFTER) {
+                    Ok((sound, answer)) => {
+                        if reader.is_none() {
+                            reader = speech_reader();
+                        }
+                        let text = reader.as_ref().filter(|_| !sound.is_empty());
+                        let text = text.map(|r| read_speech(r, &sound)).unwrap_or_default();
+                        let _ = answer.send(text);
+                    }
+                    // It needs a lot of memory, so it goes when nobody has talked for a while.
+                    Err(RecvTimeoutError::Timeout) => reader = None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        });
+        Self(ask)
+    }
+
+    /// The text comes later. Without sound, it only gets ready.
+    fn read(&self, sound: Vec<f32>) -> mpsc::Receiver<String> {
+        let (send, text) = mpsc::channel();
+        let _ = self.0.send((sound, send));
+        text
+    }
 }
 
 struct Ears<F> {
@@ -141,13 +202,28 @@ struct Ears<F> {
     /// The loudest sound lately, to turn a quiet microphone up.
     loudest: f32,
     voice_check: Option<VoiceActivityDetector>,
-    reader: Option<OfflineRecognizer>,
-    /// The reader needs a lot of memory, so it is let go when nobody has talked for a while.
-    read_at: Instant,
+    reader: Reader,
     turn: Option<Turn>,
     /// The name the detector was made for, and how the reader writes it.
     name: String,
     heard_as: Vec<String>,
+}
+
+impl Turn {
+    fn add(&mut self, text: &str) {
+        self.words = format!("{} {}", self.words, text.trim()).trim().to_string();
+    }
+}
+
+/// The quietest moment in the last seconds.
+fn quietest(sound: &[f32]) -> usize {
+    let step = RATE as usize / 10;
+    let from = sound.len().saturating_sub(RATE as usize * 6);
+    let loud = |at: &usize| sound[*at..at + step].iter().map(|s| s * s).sum::<f32>();
+    let places = (from..sound.len().saturating_sub(step)).step_by(step);
+    places
+        .min_by(|a, b| loud(a).total_cmp(&loud(b)))
+        .map_or(sound.len(), |at| at + step / 2)
 }
 
 impl<F: Fn(News)> Ears<F> {
@@ -163,8 +239,7 @@ impl<F: Fn(News)> Ears<F> {
             quiet: 0,
             loudest: 0.0,
             voice_check: None,
-            reader: None,
-            read_at: Instant::now(),
+            reader: Reader::start(),
             turn: None,
             name: "Jack".into(),
             heard_as: Vec::new(),
@@ -182,9 +257,6 @@ impl<F: Fn(News)> Ears<F> {
         let mut microphone: Option<(cpal::Stream, mpsc::Receiver<Vec<f32>>, LinearResampler)> =
             None;
         loop {
-            if self.turn.is_none() && self.read_at.elapsed() > REST_AFTER {
-                self.reader = None;
-            }
             let name = self.switches.name.lock().unwrap().clone();
             if name != self.name {
                 // A new name needs a new detector.
@@ -260,19 +332,37 @@ impl<F: Fn(News)> Ears<F> {
                 self.begin(true, Vec::new());
             } else {
                 self.set(if wake { State::Waiting } else { State::Off });
-                if wake && self.heard_wake_word(samples) && self.really_said_it() {
+                let called = wake && self.heard_wake_word(samples) && self.really_said_it();
+                let goes_on = !called && wake && self.goes_on();
+                if called || goes_on {
                     let already = std::mem::take(&mut self.recent);
                     self.begin(false, already);
+                    if let Some(turn) = &mut self.turn {
+                        turn.follows = goes_on;
+                    }
                 }
                 return;
             }
         }
         if let Some(v) = &self.voice_check {
             v.accept_waveform(samples);
+            while !v.is_empty() {
+                v.pop(); // or everything they ever said piles up in there
+            }
         }
         let speaking = self.voice_check.as_ref().is_some_and(|v| v.detected());
         let Some(turn) = &mut self.turn else { return };
         turn.sound.extend_from_slice(samples);
+        // What has been read meanwhile, in the order it was said.
+        let mut news = false;
+        while let Some(Ok(text)) = turn.reading.front().map(|t| t.try_recv()) {
+            turn.reading.pop_front();
+            turn.add(&text);
+            news = true;
+        }
+        if news {
+            (self.tell)(News::SoFar(turn.words.clone()));
+        }
         if speaking {
             turn.silence = Some(0);
             turn.voiced = true;
@@ -282,8 +372,14 @@ impl<F: Fn(News)> Ears<F> {
         }
         let so_far = turn.heard + turn.sound.len();
         let paused = |least: Duration| turn.silence.is_some_and(|s| length(s) > least);
+        // The last words are still being read, and they may say that more is coming.
+        let patience = match turn.reading.is_empty() {
+            true => patience(so_far, &turn.words),
+            false => patience(so_far, "").max(Duration::from_millis(3000)),
+        };
         let finished = turn.held && !holding
-            || !turn.held && paused(patience(so_far, &turn.words))
+            || self.switches.done.swap(false, Ordering::SeqCst)
+            || !turn.held && paused(patience)
             || length(so_far) > LONGEST;
         let nothing = !turn.held && turn.silence.is_none() && length(so_far) > GIVE_UP;
         if finished {
@@ -302,46 +398,66 @@ impl<F: Fn(News)> Ears<F> {
         if let Some(v) = &self.voice_check {
             v.reset();
         }
+        self.switches.done.store(false, Ordering::SeqCst);
+        self.reader.read(Vec::new()); // gets ready while they talk
         let voiced = !already.is_empty();
         self.turn = Some(Turn {
             held,
             silence: voiced.then_some(0),
             sound: already,
             words: String::new(),
+            reading: VecDeque::new(),
             heard: 0,
             voiced,
             began: Instant::now(),
             waited: false,
+            follows: false,
         });
         self.set(State::Listening);
     }
 
-    /// Turns what was said so far into text. Sound that comes in meanwhile waits its turn.
+    /// Has what was said so far turned into text, while they go on.
     fn read_piece(&mut self) {
         let Some(turn) = &mut self.turn else { return };
-        let sound = std::mem::take(&mut turn.sound);
-        turn.heard += sound.len();
+        let mut sound = std::mem::take(&mut turn.sound);
         turn.voiced = false;
-        let text = self.read(&sound);
-        if let Some(turn) = &mut self.turn {
-            turn.words = format!("{} {}", turn.words, text.trim()).trim().to_string();
-            (self.tell)(News::SoFar(turn.words.clone()));
+        if sound.len() > LONGEST_PIECE {
+            // They haven't paused for a long while. Cut where it is quietest, not inside a word.
+            turn.sound = sound.split_off(quietest(&sound));
+            turn.voiced = true;
         }
+        turn.heard += sound.len();
+        turn.reading.push_back(self.reader.read(sound));
+    }
+
+    /// Someone goes on talking while Jack is still thinking or showing its plan.
+    fn goes_on(&self) -> bool {
+        let now = Instant::now();
+        let until = *self.switches.more_until.lock().unwrap();
+        let talks = *self.switches.jack_talks.lock().unwrap();
+        until.is_some_and(|t| now < t)
+            && talks.is_none_or(|t| now > t + ECHO)
+            && self.voice_check.as_ref().is_some_and(|v| v.detected())
     }
 
     fn finish(&mut self) {
-        let Some(turn) = self.turn.take() else { return };
+        let Some(mut turn) = self.turn.take() else {
+            return;
+        };
         // A quick tap of the key means "let me type".
         if turn.held && turn.began.elapsed() < Duration::from_millis(350) || turn.silence.is_none()
         {
             return;
         }
         self.set(State::Understanding);
-        let mut text = turn.words;
         if turn.voiced {
-            let rest = self.read(&turn.sound);
-            text = format!("{text} {}", rest.trim()).trim().to_string();
+            turn.reading
+                .push_back(self.reader.read(std::mem::take(&mut turn.sound)));
         }
+        while let Some(text) = turn.reading.pop_front() {
+            turn.add(&text.recv().unwrap_or_default());
+        }
+        let text = std::mem::take(&mut turn.words);
         let words = if turn.held {
             text
         } else {
@@ -349,7 +465,7 @@ impl<F: Fn(News)> Ears<F> {
         };
         if words.chars().filter(|c| c.is_alphanumeric()).count() > 1 {
             (self.tell)(News::Heard(words));
-        } else if !turn.held && !turn.waited {
+        } else if !turn.held && !turn.waited && !turn.follows {
             // Only "Hey Jack" so far: keep listening for what they want.
             self.begin(false, Vec::new());
             if let Some(turn) = &mut self.turn {
@@ -392,15 +508,8 @@ impl<F: Fn(News)> Ears<F> {
         }
     }
 
-    fn read(&mut self, sound: &[f32]) -> String {
-        if self.reader.is_none() {
-            self.reader = speech_reader();
-        }
-        self.read_at = Instant::now();
-        self.reader
-            .as_ref()
-            .map(|r| read_speech(r, sound))
-            .unwrap_or_default()
+    fn read(&self, sound: &[f32]) -> String {
+        self.reader.read(sound.to_vec()).recv().unwrap_or_default()
     }
 
     /// The detector is set to be generous, so words like "jacket" set it off too. The
@@ -728,10 +837,53 @@ mod tests {
             |seconds: i32, words| super::patience((seconds * RATE) as usize, words).as_millis();
         assert_eq!(after(2, "Hey Jack, next."), 1900);
         assert_eq!(after(3, "Add a title."), 1900);
-        assert_eq!(after(3, "I want to make a knob."), 3500);
-        assert_eq!(after(3, "I want to make a knob with a"), 6000);
-        assert_eq!(after(20, "It is 20 mm wide, um."), 6000);
-        assert_eq!(after(20, "It is 20 mm wide."), 4500);
+        assert_eq!(after(3, "I want to make a knob."), 4000);
+        assert_eq!(after(3, "I want to make a knob with a"), 8000);
+        assert_eq!(after(20, "It is 20 mm wide, um."), 8000);
+        assert_eq!(after(20, "It is 20 mm wide."), 6000);
+        assert_eq!(after(20, "It is 20 mm wide. That's all."), 900);
+    }
+
+    /// Four minutes without a single real pause. Run with: cargo test breathless -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn breathless() {
+        let voice = crate::voice::Kokoro::load(0, None).unwrap();
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let to = heard.clone();
+        let mut ears = Ears::new(Arc::default(), move |news| {
+            if let News::Heard(words) = news {
+                to.lock().unwrap().push(words);
+            }
+        });
+        assert!(ears.load(false));
+        let numbers = [
+            "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+        ];
+        let mut sound: Vec<f32> = Vec::new();
+        for n in numbers.iter().cycle().take(36) {
+            let part = spoken(&voice, 16, &format!("and then I want a hole that is {n} millimetres wide and goes all the way through the plate"));
+            // Without the silence that the voice adds at both ends.
+            let loud = |s: &f32| s.abs() > 0.02;
+            let (from, to) = (
+                part.iter().position(loud).unwrap(),
+                part.iter().rposition(loud).unwrap(),
+            );
+            sound.extend(&part[from..to]);
+        }
+        let seconds = sound.len() / RATE as usize;
+        ears.begin(false, Vec::new());
+        let mut slowest = Duration::ZERO;
+        for chunk in sound.chunks(1_600) {
+            let began = Instant::now();
+            ears.hear(chunk, false);
+            slowest = slowest.max(began.elapsed());
+        }
+        (0..90).for_each(|_| ears.hear(&[0.0; 1_600], false));
+        let heard = heard.lock().unwrap();
+        let holes = heard.join(" ").to_lowercase().matches("hole").count();
+        println!("{seconds} s without a pause: {} text(s), {holes} of 36 holes, never deaf for more than {slowest:?}", heard.len());
+        assert!(heard.len() == 1 && holes >= 34 && slowest < Duration::from_millis(100));
     }
 
     /// Run with: cargo test long_talk -- --ignored --nocapture
@@ -850,7 +1002,7 @@ mod tests {
             println!("name {name}: {woke} of 5, written as {:?}", ears.heard_as);
         }
         // The rest needs the speech reader.
-        let Some(reader) = ears.reader.take() else {
+        let Some(reader) = speech_reader() else {
             return println!("no speech reader yet");
         };
         for words in [
@@ -874,7 +1026,6 @@ mod tests {
             sound.iter_mut().for_each(|s| *s *= volume);
             sound
         };
-        let mut reader = Some(reader);
         for (what, sound) in [
             (
                 "no pause",
@@ -897,14 +1048,12 @@ mod tests {
                 }
             });
             ears.load(true);
-            ears.reader = reader.take();
             for chunk in sound.chunks(1_600) {
                 let mut chunk = chunk.to_vec();
                 ears.turn_up(&mut chunk);
                 ears.hear(&chunk, true);
                 std::thread::sleep(Duration::from_millis(100));
             }
-            reader = ears.reader.take();
             println!("{what}: {:?}", news.lock().unwrap());
         }
     }

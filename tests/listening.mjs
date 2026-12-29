@@ -10,7 +10,7 @@ import { check, sleep, withJack } from "./harness.mjs";
 const folder = mkdtempSync(join(tmpdir(), "jack-listening-"));
 const page = join(folder, "page.html");
 writeFileSync(page, `<title>Test knob | Part Studio 1</title><body style="margin:0;font:14px sans-serif"><div style="background:#ddd;padding:8px">Sketch &nbsp; Search tools...</div><div style="padding:12px">Features (4)<br>Default geometry<br>&nbsp;Origin<br>&nbsp;Top<br>&nbsp;Front<br>&nbsp;Right<br><br>Parts (0)</div>`);
-const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", [`--user-data-dir=${join(folder, "profile")}`, "--no-first-run", "--new-window", "--window-size=1300,850", `file:///${page.replaceAll("\\", "/")}`]);
+const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", [`--user-data-dir=${join(folder, "profile")}`, "--no-first-run", "--inprivate", "--new-window", "--window-size=1300,850", `file:///${page.replaceAll("\\", "/")}`]);
 const WISH = "Hey Jack, so I have this little amplifier and the old knob broke, so I want a new one for the volume. The shaft is 6 millimetres and has a flat side. The old one was 22 wide I think, and it was quite tall, like 18. Oh, and it should have a little dent on top for my finger.";
 try {
   await sleep(4500);
@@ -36,7 +36,7 @@ try {
     check("its words are shown while they talk", (await text()).includes("the old knob broke") && !(await text()).includes("Hey Jack"));
     await bar.picture("talking");
     await emit("ears", "waiting");
-    await emit("heard", WISH);
+    await bar.invoke("ask_jack", { window: target.id, goal: WISH.slice(10) }); // never the window in front, which may be the person's own
     const first = await plan("a long wish");
     const all = first?.parts.join("\n") ?? "";
     check("its sizes are in the plan", /22 mm wide/.test(all) && /18 mm high/.test(all) && !/20 mm wide|15 mm high/.test(all));
@@ -57,6 +57,37 @@ try {
     await bar.until(`news.some(n=>n.kind==="step")`, 30000);
     const step = await bar.run(`news.find(n=>n.kind==="step")`);
     check("then it begins", step?.part?.number === 1, step?.say);
+
+    // How exactly to do it, and talking in the middle of a step.
+    const why = () => bar.run(`news.filter(n=>n.kind==="step").at(-1)?.why ?? ""`);
+    const took = await bar.until(`(news.filter(n=>n.kind==="step").at(-1)?.why ?? "").length > 25`, 15000);
+    check("it explains how", took !== null, `after ${took} ms: ${await why()}`);
+    const before = await why();
+    await emit("heard", "Hey Jack, what is a sketch?");
+    await bar.until(`(news.filter(n=>n.kind==="step").at(-1)?.why ?? "") !== ${JSON.stringify(before)}`, 15000);
+    check("a question gets an answer, and the step stays", (await why()) !== before && (await bar.run(`news.filter(n=>n.kind==="step").at(-1).say`)) === step.say, await why());
+    await bar.run(`news.length=0`);
+    await emit("heard", "Done.");
+    await bar.until(`news.some(n=>n.kind==="step"&&n.step>1)`, 15000);
+    const second2 = await bar.run(`news.find(n=>n.kind==="step"&&n.step>1)?.say`);
+    await bar.run(`news.length=0`);
+    await emit("heard", "That was too fast.");
+    await bar.until(`news.some(n=>n.kind==="step")`, 15000);
+    const again = await bar.run(`news.find(n=>n.kind==="step")?.say`);
+    check("“too fast” shows the step before again", again === step.say && second2 !== step.say, `${step.say} → ${second2} → ${again}`);
+    await bar.invoke("stop_everything");
+    await sleep(500);
+
+    // A huge story, in one breath.
+    const talk = "You know, I have been thinking about this for weeks and my friend said I should just buy one, but I like making things myself and it is more fun that way. ";
+    const STORY = `Hey Jack, okay so listen. ${talk}I want to make a knob for the encoder on my keyboard. ${talk}It has to be 28 mm wide. ${talk}The height should be 13 mm because the case is not very deep. ${talk}${talk}Please don't round the top edge, I like it when it is sharp. ${talk}There should be a small arrow on the top so I can see where it points. ${talk}${talk}And around the side I want grooves for my fingers. ${talk}The hole should only be 9 mm deep. ${talk}${talk}I will print it in black.`;
+    await bar.run(`news.length=0`);
+    await bar.invoke("ask_jack", { window: target.id, goal: STORY.slice(10) }); // never the window in front, which may be the person's own
+    await bar.until(`news.some(n=>n.waiting||n.kind==="problem"||n.kind==="answer")`, 110000);
+    const news = await bar.run(`news`), big = news.find((n) => n.waiting);
+    const lines = big?.parts.join("\n") ?? "";
+    console.log(`${STORY.length} letters, ${news.filter((n) => n.kind === "plan").length} looks at the plan on the way\n   heard: ${big?.heard.join(" · ")}\n   - ${big?.parts.join("\n   - ")}`);
+    check("nothing in a huge story gets lost", /28 mm/.test(lines) && /13 mm/.test(lines) && /9 mm deep/.test(lines) && /arrow/i.test(lines) && /groove/i.test(lines) && !/Round the top/.test(lines), news.at(-1)?.message ?? "");
     await bar.invoke("stop_everything");
     await sleep(500);
   });

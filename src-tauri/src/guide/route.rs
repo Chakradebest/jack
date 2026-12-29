@@ -146,6 +146,15 @@ impl Route {
 /// It often writes "Click “Add” in the top bar.", although it was asked for just the name.
 fn just_the_name(step: &str) -> String {
     let step = step.trim().trim_end_matches('.');
+    // "On the menu that appears, click Mesh" is about Mesh.
+    let step = step.rsplit_once(", click ").map_or(step, |(place, name)| {
+        let first = place.split(' ').next().unwrap_or_default().to_lowercase();
+        if ["on", "in", "from", "at"].contains(&first.as_str()) && name.split(' ').count() < 4 {
+            name
+        } else {
+            step
+        }
+    });
     // "Press the Delete key" is something to do, not a button with that name.
     const DOING: [&str; 12] = [
         "Press ",
@@ -335,6 +344,17 @@ mod tests {
 
     /// This happened in Blender: "Edit Mode" wasn't there, so it went on with "Object Mode",
     /// which was, and called a job done that had not begun.
+    #[test]
+    fn only_the_name_is_left() {
+        assert_eq!(
+            just_the_name("On the menu that appears, click Mesh"),
+            "Mesh"
+        );
+        assert_eq!(just_the_name("Click the View tab"), "click the View tab");
+        let two = "press C, then click the edge";
+        assert_eq!(just_the_name(two), two);
+    }
+
     #[test]
     fn a_way_never_starts_in_the_middle() {
         let mut route = Route::from_guide("Edit Mode > Object Mode (Tab)", "").unwrap();

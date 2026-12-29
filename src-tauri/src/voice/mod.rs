@@ -98,10 +98,13 @@ pub struct Voice {
     turn: Arc<AtomicU64>,
     player: Arc<Mutex<Option<Player>>>,
     ask: Mutex<mpsc::Sender<Speech>>,
+    /// When it will have finished talking, for the ears.
+    ends: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Voice {
-    pub fn new() -> Self {
+    pub fn new(ends: Arc<Mutex<Option<Instant>>>) -> Self {
+        let ending = ends.clone();
         let (ask, asked) = mpsc::channel::<Speech>();
         let turn = Arc::new(AtomicU64::new(0));
         let player = Arc::new(Mutex::new(None));
@@ -131,6 +134,7 @@ impl Voice {
                         // Jack shows every word on screen too, so a failure loses nothing.
                         *playing = Player::play(&sound, choice.volume);
                         free_at = Instant::now() + length;
+                        *ending.lock().unwrap() = Some(free_at);
                     }
                 };
                 for (text, feeling) in &parts {
@@ -189,6 +193,7 @@ impl Voice {
             turn,
             player,
             ask: Mutex::new(ask),
+            ends,
         }
     }
 
@@ -196,11 +201,14 @@ impl Voice {
     pub fn say(&self, parts: Vec<(String, Feeling)>, choice: Choice) {
         self.hush();
         let id = self.turn.load(Ordering::SeqCst);
+        // Making the first words takes a moment, and they mustn't come as a surprise.
+        *self.ends.lock().unwrap() = Some(Instant::now() + Duration::from_secs(4));
         let _ = self.ask.lock().unwrap().send((id, parts, choice));
     }
 
     pub fn hush(&self) {
         self.turn.fetch_add(1, Ordering::SeqCst);
+        *self.ends.lock().unwrap() = None;
         if let Some(player) = self.player.lock().unwrap().take() {
             player.stop();
         }
