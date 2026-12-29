@@ -1,8 +1,8 @@
 [
   { "id": "blender", "name": "Blender", "app": "Blender", "parts": [
     ["Beginner", ["Add a new shape (ball, box, cone, floor, monkey)", "Move up or down", "Move sideways", "Rotate or turn", "Make bigger or smaller", "Copy or duplicate", "Delete something", "Colour", "Save"]],
-    ["Intermediate", ["Edit the shape", "Give the selected object more detail", "Round the edges", "Pull a face out", "Smooth look, same shape", "Add sunlight", "See what the camera sees", "Render a picture"]],
-    ["Advanced", ["Add a cut around the shape", "Mirror it", "Repeat it in a row", "Cut one shape out of another", "Animate a movement", "Render an animation"]] ] },
+    ["Intermediate", ["Edit the shape of an object", "Give the selected object more detail", "Round off the edges or corners", "Pull a face out", "Make it look smooth without changing its shape", "Add sunlight", "See what the camera sees", "Render a picture"]],
+    ["Advanced", ["Add a cut around the shape", "Mirror it", "Repeat it in a row", "Cut one shape out of another", "Animate something moving", "Render an animation"]] ] },
   { "id": "resolve", "name": "DaVinci Resolve", "app": "Resolve", "parts": [
     ["Beginner", ["Import footage", "Cut a clip", "Delete a clip", "Add a title", "Change the words of a title", "Export the video"]],
     ["Intermediate", ["Add a transition", "Fade in or out", "Change the speed", "Change the volume", "Zoom, crop, move or rotate a clip"]],
