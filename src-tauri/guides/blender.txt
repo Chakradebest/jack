@@ -19,7 +19,7 @@ Colour: Shading > Base Color > pick a colour, then click outside the picker
 Make it look smooth without changing its shape: Object > Shade Auto Smooth
 Round off the edges or corners: Object Mode > Edit Mode > Edge > Bevel Edges > move the mouse, then click (Ctrl+B)
 Edit the shape of an object: Object Mode > Edit Mode (Tab)
-Leave Edit Mode when finished with the shape: Edit Mode > Object Mode (Tab)
+Go back to Object Mode: Edit Mode > Object Mode (Tab)
 Cut in half: Object Mode > Edit Mode > Select > All > Mesh > Bisect > drag a line across the object
 Add a cut around the shape: Object Mode > Edit Mode > Edge > Loop Cut and Slide > click the edge to cut, then click again (Ctrl+R)
 Pull a face out: Object Mode > Edit Mode > press 3, then click the face > Face > Extrude Faces > move the mouse, then click (E)
