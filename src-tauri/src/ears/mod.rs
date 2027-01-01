@@ -1022,6 +1022,18 @@ mod tests {
             "Nice work. You did it yourself.",
             "That made a square instead. Let's delete it first.",
             "Done.",
+            "A keyframe marks a place in time where something has a fixed value.",
+            "Choose Object Mode at the top left, then Edit Mode in the list.",
+            "I couldn't find that button. Is the window in front?",
+            "Drag the title onto the timeline, above your video.",
+            "The hole is a little bigger than the shaft, so that it slides on.",
+            "Almost. Still to do: pick a colour.",
+            "Let's try it another way: with the menu at the top.",
+            "Is that what you wanted?",
+            "Press Shift+S to start a sketch.",
+            "Jupiter is the biggest planet, and Mercury is the smallest one.",
+            "Yes. Save it first, then close the window.",
+            "Take your time. I'm watching, and go on when it's done.",
         ];
         let plain = |t: &str| -> Vec<String> {
             let t = t

@@ -55,7 +55,7 @@ impl Copied {
             return None;
         }
         let mut best: Option<(f32, Vec<f32>, u32)> = None;
-        for take in 0..3 {
+        for take in 0..5 {
             let Some((mut samples, rate)) = self.take(&text, take) else {
                 continue;
             };
@@ -63,7 +63,9 @@ impl Copied {
             let seconds = samples.len() as f32 / rate as f32;
             let pauses = text.matches([',', '.', '!', '?', ':']).count() as f32;
             let usual = letters / 12.0 + pauses * 0.3;
-            let off = (seconds / usual).ln().abs();
+            // Too long is the worse sign: then it says something twice, or never comes to an end.
+            let off = (seconds / usual).ln();
+            let off = if off > 0.0 { off * 1.8 } else { -off };
             if best.as_ref().is_none_or(|b| off < b.0) {
                 best = Some((off, samples, rate));
             }
@@ -89,7 +91,7 @@ impl Copied {
                 // 12.5 a second. A single word sometimes never ends.
                 (
                     "max_frames".into(),
-                    ((text.len() as i32 * 2).clamp(40, 400)).into(),
+                    ((text.len() as i32 * 2).clamp(40, 400) + 25).into(),
                 ),
             ])),
             ..Default::default()
@@ -145,6 +147,12 @@ fn spoken(text: &str) -> String {
         words.push(format!("{said}{end}"));
     }
     let mut said = words.join(" ");
+    // A very short first sentence makes it stumble. With a comma it is one flowing sentence.
+    if let Some((first, _)) = said.split_once(". ") {
+        if first.split(' ').count() < 4 {
+            said.replace_range(first.len()..first.len() + 1, ",");
+        }
+    }
     // Without an end, the voice doesn't know that the sentence is over.
     if said.ends_with(|c: char| c.is_alphanumeric()) {
         said.push('.');
@@ -221,6 +229,7 @@ mod tests {
         assert_eq!(spoken("Press Ctrl+Z."), "Press control Z.");
         assert_eq!(spoken("Click “Add”"), "Click Add.");
         assert_eq!(spoken("Make it 20 mm wide"), "Make it 20 millimetres wide.");
+        assert_eq!(spoken("Almost. Pick a colour."), "Almost, Pick a colour.");
         assert_eq!(spoken("Add > Mesh > Cube"), "Add, Mesh, Cube.");
     }
 
