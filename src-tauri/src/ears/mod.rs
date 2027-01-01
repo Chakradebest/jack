@@ -26,20 +26,71 @@ fn length(samples: usize) -> Duration {
     Duration::from_secs_f32(samples as f32 / RATE as f32)
 }
 
-/// How long a pause may be before Jack takes it as the end. "Next" should work at once, but
-/// someone who describes what they want stops to think, and longer the longer it gets. After
-/// "and" or "with a" there is always more to come.
+/// How long a pause may be before Jack takes it as the end. "Next" should work at once. Anyone
+/// saying more than that stops to think, and longer the longer it gets. After "and" or "with a"
+/// there is always more to come. Too long costs a moment, and the button with the tick skips it.
+/// Too short cuts people off, which is far worse.
 fn patience(samples: usize, words: &str) -> Duration {
-    const MORE: [&str; 44] = [
-        "and", "or", "but", "so", "because", "with", "without", "the", "a", "an", "to", "of",
-        "for", "in", "on", "at", "from", "that", "which", "then", "also", "like", "um", "uh",
-        "uhm", "er", "my", "is", "are", "be", "should", "by", "about", "if", "when", "where",
-        "maybe", "plus", "want", "need", "make", "has", "have", "i",
+    const MORE: [&str; 53] = [
+        "and",
+        "or",
+        "but",
+        "so",
+        "because",
+        "with",
+        "without",
+        "the",
+        "a",
+        "an",
+        "to",
+        "of",
+        "for",
+        "in",
+        "on",
+        "at",
+        "from",
+        "that",
+        "which",
+        "then",
+        "also",
+        "like",
+        "um",
+        "uh",
+        "uhm",
+        "er",
+        "my",
+        "is",
+        "are",
+        "be",
+        "should",
+        "by",
+        "about",
+        "if",
+        "when",
+        "where",
+        "maybe",
+        "plus",
+        "want",
+        "need",
+        "make",
+        "has",
+        "have",
+        "i",
+        "can",
+        "could",
+        "will",
+        "just",
+        "how",
+        "what",
+        "why",
+        "basically",
+        "actually",
     ];
     const WISH: [&str; 12] = [
         "want", "need", "make", "making", "build", "create", "design", "model", "draw", "should",
         "would", "help",
     ];
+    let unfinished = words.trim_end().ends_with([',', '-', '…']) || words.ends_with("...");
     let words: Vec<String> = words.split_whitespace().map(bare).collect();
     // They say themselves that this was all.
     let end = words.join(" ");
@@ -53,12 +104,59 @@ fn patience(samples: usize, words: &str) -> Duration {
     if over.iter().any(|o| end.ends_with(o)) {
         return Duration::from_millis(900);
     }
+    // The short answers that steer a lesson.
+    const COMMANDS: [&str; 24] = [
+        "next",
+        "next step",
+        "yes",
+        "no",
+        "yeah",
+        "yep",
+        "nope",
+        "done",
+        "stop",
+        "pause",
+        "wait",
+        "start",
+        "start it",
+        "back",
+        "go back",
+        "again",
+        "repeat that",
+        "continue",
+        "cancel",
+        "ok",
+        "okay",
+        "slow down",
+        "too fast",
+        "i did it",
+    ];
+    let without_call = words
+        .iter()
+        .skip_while(|w| ["hey", "jack", "hi"].contains(&w.as_str()));
+    let command = without_call.cloned().collect::<Vec<_>>().join(" ");
+    if COMMANDS.contains(&command.as_str()) {
+        return Duration::from_millis(1500);
+    }
+    // They only announce what comes next.
+    const OPENING: [&str; 8] = [
+        "question",
+        "idea",
+        "listen",
+        "explain",
+        "problem",
+        "the thing",
+        "tell you something",
+        "you know what",
+    ];
+    let opens = words.len() < 9 && OPENING.iter().any(|o| end.ends_with(o));
     let by_length = match samples as f32 / RATE as f32 {
-        ..4.5 => 1900,
-        ..12.0 => 3500,
+        ..4.5 => 2500,
+        ..12.0 => 4000,
         _ => 6000,
     };
-    let least = if words.len() > 1 && words.last().is_some_and(|w| MORE.contains(&w.as_str())) {
+    let hanging = words.len() > 1 && words.last().is_some_and(|w| MORE.contains(&w.as_str()));
+    let least = if opens || unfinished || hanging {
         8000
     } else if words.len() > 3 && words.iter().any(|w| WISH.contains(&w.as_str())) {
         4000
@@ -68,6 +166,7 @@ fn patience(samples: usize, words: &str) -> Duration {
     Duration::from_millis(by_length.max(least))
 }
 
+const SAME_CALLER: Duration = Duration::from_secs(600);
 /// Jack's voice hangs in the room for a moment.
 const ECHO: Duration = Duration::from_millis(700);
 const GIVE_UP: Duration = Duration::from_secs(8);
@@ -144,6 +243,9 @@ struct Turn {
     waited: bool,
     /// They went on without saying "Hey Jack" again.
     follows: bool,
+    /// How loud the voice was: the squares added up, and the plain numbers. Dividing them gives a
+    /// level that the small pauses between words don't pull down.
+    loud: (f32, f32),
 }
 
 /// Starts listening on its own thread, following the switches from then on.
@@ -201,6 +303,12 @@ struct Ears<F> {
     quiet: usize,
     /// The loudest sound lately, to turn a quiet microphone up.
     loudest: f32,
+    /// How loud it really was just now, before turning it up.
+    near: f32,
+    now: f32,
+    /// How loud the person is who said "Hey Jack". Only a voice like that may go on without
+    /// the name: a television or someone further away is quieter.
+    caller: Option<(f32, Instant)>,
     voice_check: Option<VoiceActivityDetector>,
     reader: Reader,
     turn: Option<Turn>,
@@ -238,6 +346,9 @@ impl<F: Fn(News)> Ears<F> {
             recent: Vec::new(),
             quiet: 0,
             loudest: 0.0,
+            near: 0.0,
+            now: 0.0,
+            caller: None,
             voice_check: None,
             reader: Reader::start(),
             turn: None,
@@ -289,8 +400,10 @@ impl<F: Fn(News)> Ears<F> {
             match sound.recv_timeout(Duration::from_millis(100)) {
                 Ok(raw) => {
                     let mut samples = resampler.resample(&raw, false);
-                    self.turn_up(&mut samples);
-                    self.hear(&samples, wake);
+                    if !samples.is_empty() {
+                        self.turn_up(&mut samples);
+                        self.hear(&samples, wake);
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => self.hear(&[], wake),
                 // Unplugged: try again from the top.
@@ -314,6 +427,8 @@ impl<F: Fn(News)> Ears<F> {
     /// Many laptop microphones are very quiet. Makes speech loud enough to recognise, without
     /// blowing up the noise of a silent room.
     fn turn_up(&mut self, samples: &mut [f32]) {
+        self.now = loudness(samples);
+        self.near = self.now.max(self.near * 0.97);
         let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         self.loudest = peak.max(self.loudest * 0.985);
         if self.loudest > 0.004 {
@@ -366,24 +481,35 @@ impl<F: Fn(News)> Ears<F> {
         if speaking {
             turn.silence = Some(0);
             turn.voiced = true;
+            turn.loud = (turn.loud.0 + self.now * self.now, turn.loud.1 + self.now);
         } else if let Some(silence) = &mut turn.silence {
-            // Nothing at all from the microphone for a tenth of a second is silence too.
-            *silence += samples.len().max(RATE as usize / 10);
+            // Nothing at all from the microphone for a tenth of a second is silence too. Sound
+            // itself comes in far smaller bits, and each counts only for as long as it is.
+            *silence += match samples.len() {
+                0 => RATE as usize / 10,
+                some => some,
+            };
         }
         let so_far = turn.heard + turn.sound.len();
         let paused = |least: Duration| turn.silence.is_some_and(|s| length(s) > least);
-        // The last words are still being read, and they may say that more is coming.
+        // The last words are still being read, and they may say that more is coming. The first
+        // time, the reader has to load as well. It is never cut short on a guess.
         let patience = match turn.reading.is_empty() {
             true => patience(so_far, &turn.words),
-            false => patience(so_far, "").max(Duration::from_millis(3000)),
+            false => Duration::from_secs(30),
         };
+        let pressed = self.switches.done.swap(false, Ordering::SeqCst);
         let finished = turn.held && !holding
-            || self.switches.done.swap(false, Ordering::SeqCst)
+            || pressed
             || !turn.held && paused(patience)
             || length(so_far) > LONGEST;
         let nothing = !turn.held && turn.silence.is_none() && length(so_far) > GIVE_UP;
+        let by_pause = !turn.held && length(so_far) <= LONGEST && !pressed;
         if finished {
-            self.finish();
+            // Too quiet for the detector, but perhaps there were words.
+            if !(by_pause && self.still_talking()) {
+                self.finish();
+            }
         } else if nothing {
             self.turn = None;
         } else if turn.voiced && (turn.sound.len() > LONGEST_PIECE || paused(PAUSE)) {
@@ -412,6 +538,7 @@ impl<F: Fn(News)> Ears<F> {
             began: Instant::now(),
             waited: false,
             follows: false,
+            loud: (0.0, 0.0),
         });
         self.set(State::Listening);
     }
@@ -430,6 +557,32 @@ impl<F: Fn(News)> Ears<F> {
         turn.reading.push_back(self.reader.read(sound));
     }
 
+    /// A quiet or distant voice can slip past the detector. So before Jack takes a pause as the
+    /// end, the careful reader listens to it. If there are words in it, it wasn't a pause.
+    fn still_talking(&mut self) -> bool {
+        let Some(turn) = &mut self.turn else {
+            return false;
+        };
+        let peak = turn.sound.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        if turn.voiced || !turn.reading.is_empty() || peak < 0.01 {
+            return false;
+        }
+        let sound = std::mem::take(&mut turn.sound);
+        let samples = sound.len();
+        let text = self.reader.read(sound).recv().unwrap_or_default();
+        let Some(turn) = &mut self.turn else {
+            return false;
+        };
+        turn.heard += samples;
+        if !has_words(&text) {
+            return false;
+        }
+        turn.add(&text);
+        turn.silence = Some(0);
+        (self.tell)(News::SoFar(turn.words.clone()));
+        true
+    }
+
     /// Someone goes on talking while Jack is still thinking or showing its plan.
     fn goes_on(&self) -> bool {
         let now = Instant::now();
@@ -438,6 +591,13 @@ impl<F: Fn(News)> Ears<F> {
         until.is_some_and(|t| now < t)
             && talks.is_none_or(|t| now > t + ECHO)
             && self.voice_check.as_ref().is_some_and(|v| v.detected())
+            && self.caller_level().is_some_and(|l| self.near > l * 0.6)
+    }
+
+    /// After ten minutes they may sit somewhere else. Someone who typed never called at all.
+    fn caller_level(&self) -> Option<f32> {
+        let recent = self.caller.filter(|(_, at)| at.elapsed() < SAME_CALLER);
+        recent.map(|(level, _)| level)
     }
 
     fn finish(&mut self) {
@@ -449,7 +609,19 @@ impl<F: Fn(News)> Ears<F> {
         {
             return;
         }
+        let level = turn.loud.0 / turn.loud.1.max(1e-9);
+        if !turn.follows && level > 0.0 {
+            self.caller = Some((level, Instant::now()));
+        } else if self.caller_level().is_some_and(|l| level < l * 0.45) {
+            return; // somebody else, further away
+        }
         self.set(State::Understanding);
+        // What comes next is something new. Or the end of this would be heard twice.
+        self.recent.clear();
+        self.phrase = None;
+        if let Some(v) = &self.voice_check {
+            v.reset();
+        }
         if turn.voiced {
             turn.reading
                 .push_back(self.reader.read(std::mem::take(&mut turn.sound)));
@@ -565,6 +737,19 @@ impl<F: Fn(News)> Ears<F> {
         }
         false
     }
+}
+
+fn loudness(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+/// Real words, not the "Mm-hmm" that the reader sometimes finds in plain noise.
+fn has_words(text: &str) -> bool {
+    const NOISE: [&str; 14] = [
+        "", "yeah", "mm", "mhm", "mmhmm", "hmm", "hm", "uh", "um", "ah", "oh", "okay", "so", "you",
+    ];
+    let mut words = text.split_whitespace().map(bare);
+    words.any(|w| !NOISE.contains(&w.as_str()))
 }
 
 /// A word without capitals and punctuation.
@@ -749,6 +934,19 @@ mod tests {
         }
     }
 
+    /// Tests play sound faster than it is, so the reader gets time to catch up before the silence.
+    fn fall_silent<F: Fn(News)>(ears: &mut Ears<F>) {
+        for _ in 0..1_500 {
+            if ears.turn.is_none() {
+                break;
+            }
+            if ears.turn.as_ref().is_some_and(|t| !t.reading.is_empty()) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            ears.hear(&[0.0; 160], false);
+        }
+    }
+
     /// A computer voice says something, as 16,000 samples a second.
     fn spoken(voice: &crate::voice::Kokoro, speaker: i32, words: &str) -> Vec<f32> {
         let audio = voice.speak(words, speaker, 1.0).unwrap();
@@ -764,14 +962,16 @@ mod tests {
     #[test]
     #[ignore]
     fn feelings_stay_understandable() {
-        use crate::voice::{effects_for_test, feeling::Feeling, feeling::NAMES, EFFECTS};
+        use crate::voice::{
+            effects_for_test, feeling::Feeling, feeling::NAMES, Kokoro, Talker, EFFECTS,
+        };
         let reader = speech_reader().unwrap();
         let words = "Click the effects tab and drag the title onto your timeline.";
         let plain = |t: &str| {
             t.to_lowercase()
                 .replace(|c: char| !c.is_alphanumeric() && c != ' ', "")
         };
-        let check = |what: String, voice: &crate::voice::Kokoro, feeling: Feeling, effect: &str| {
+        let check = |what: String, voice: &Talker, feeling: Feeling, effect: &str| {
             let (samples, rate) = effects_for_test(voice, words, feeling, effect);
             let seconds = samples.len() as f32 / rate as f32;
             let mut sound = LinearResampler::create(rate as i32, RATE)
@@ -785,20 +985,89 @@ mod tests {
                 .count();
             println!("{what:<22} {seconds:.1} s, words missed: {wrong}");
         };
-        let voice = crate::voice::Kokoro::load(3, None).unwrap();
+        let voice = Talker::Kokoro(Kokoro::load(3, None).unwrap());
         for name in NAMES {
             check(name.into(), &voice, Feeling::named(name).unwrap(), "none");
         }
         for effect in EFFECTS {
             check(format!("effect {effect}"), &voice, Feeling::Calm, effect);
         }
-        let mixed = crate::voice::Kokoro::load(3, Some((2, 0.4))).unwrap();
+        let mixed = Talker::Kokoro(Kokoro::load(3, Some((2, 0.4))).unwrap());
         check(
             "Heart mixed with Bella".into(),
             &mixed,
             Feeling::Calm,
             "studio",
         );
+    }
+
+    /// The person's own voice against Kokoro: words the reader misses, and how long it takes.
+    /// Set JACK_SOUNDS to a folder to keep what was said.
+    /// Run with: cargo test own_voice_is_clear --release -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn own_voice_is_clear() {
+        use crate::voice::{effects_for_test, feeling::Feeling, Copied, Kokoro, Talker};
+        let reader = speech_reader().unwrap();
+        let said = [
+            "Hi, I'm Jack. What would you like to learn today?",
+            "Click Add in the row at the top.",
+            "Move the mouse until the size looks right, then click once.",
+            "Press Ctrl+Z to undo that.",
+            "Almost. Still to do: choose the front face of the cube.",
+            "You did it! That looks great.",
+            "Type 20 mm for the width.",
+            "I heard you. Tell me more, or say start.",
+            "Open the Modifiers menu, and choose Mirror.",
+            "Nice work. You did it yourself.",
+            "That made a square instead. Let's delete it first.",
+            "Done.",
+        ];
+        let plain = |t: &str| -> Vec<String> {
+            let t = t
+                .to_lowercase()
+                .replace("control", "ctrl")
+                .replace("millimetres", "mm");
+            let t = t
+                .replace("millimeters", "mm")
+                .replace("twenty", "20")
+                .replace('+', " ");
+            t.split_whitespace()
+                .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect())
+                .collect()
+        };
+        let voices = [
+            ("own", Talker::Copied(Copied::load().unwrap())),
+            ("kokoro", Talker::Kokoro(Kokoro::load(3, None).unwrap())),
+        ];
+        for (name, voice) in voices {
+            let (mut missed, mut all, mut spent, mut length) = (0, 0, 0.0, 0.0);
+            for (n, words) in said.iter().enumerate() {
+                let began = Instant::now();
+                let (samples, rate) = effects_for_test(&voice, words, Feeling::Calm, "studio");
+                let took = began.elapsed().as_secs_f32();
+                let seconds = samples.len() as f32 / rate as f32;
+                (spent, length) = (spent + took, length + seconds);
+                if let Ok(folder) = std::env::var("JACK_SOUNDS") {
+                    let file = format!("{folder}/{name}-{n:02}.wav");
+                    sherpa_onnx::write(&file, &samples, rate as i32);
+                }
+                let mut sound = LinearResampler::create(rate as i32, RATE)
+                    .unwrap()
+                    .resample(&samples, true);
+                sound.extend(vec![0.0; 8_000]);
+                let read = read_speech(&reader, &sound);
+                let heard = plain(&read);
+                let wanted = plain(words);
+                let wrong = wanted.iter().filter(|w| !heard.contains(w)).count();
+                (missed, all) = (missed + wrong, all + wanted.len());
+                println!("{name} {n:>2}: {took:.2} s for {seconds:.1} s, missed {wrong}: {read}");
+            }
+            println!(
+                "{name}: {missed} of {all} words missed, {:.2} of the time it lasts",
+                spent / length
+            );
+        }
     }
 
     /// Which of the two listeners hears the name, over many voices and in the middle of nothing.
@@ -835,13 +1104,120 @@ mod tests {
     fn waits_for_the_rest_of_a_sentence() {
         let after =
             |seconds: i32, words| super::patience((seconds * RATE) as usize, words).as_millis();
-        assert_eq!(after(2, "Hey Jack, next."), 1900);
-        assert_eq!(after(3, "Add a title."), 1900);
+        assert_eq!(after(2, "Hey Jack, next."), 1500);
+        assert_eq!(after(3, "Add a title."), 2500);
+        assert_eq!(after(3, "Hey Jack, I have a question."), 8000);
+        assert_eq!(after(3, "When I open Blender,"), 8000);
+        assert_eq!(after(8, "The cube is too big for the box here."), 4000);
         assert_eq!(after(3, "I want to make a knob."), 4000);
         assert_eq!(after(3, "I want to make a knob with a"), 8000);
         assert_eq!(after(20, "It is 20 mm wide, um."), 8000);
         assert_eq!(after(20, "It is 20 mm wide."), 6000);
         assert_eq!(after(20, "It is 20 mm wide. That's all."), 900);
+    }
+
+    /// A quiet voice in a noisy room, which stops to think for three seconds between sentences.
+    /// Everything has to arrive as one wish. Run with: cargo test hard_room -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn hard_room() {
+        let voice = crate::voice::Kokoro::load(0, None).unwrap();
+        let parts = [
+            "I have a question.",
+            "When I open my project, the picture is completely black.",
+            "I already tried to restart it.",
+            "And the last word is pineapple.",
+        ];
+        for (loud, noise) in [(1.0, 0.0), (0.05, 0.001), (0.02, 0.0015), (0.01, 0.0015)] {
+            for speaker in [3, 16, 26] {
+                let heard = Arc::new(Mutex::new(Vec::new()));
+                let to = heard.clone();
+                let mut ears = Ears::new(Arc::default(), move |news| {
+                    if let News::Heard(words) = news {
+                        to.lock().unwrap().push(words);
+                    }
+                });
+                assert!(ears.load(false));
+                ears.read(&[0.0; 8_000]); // loads it
+                ears.begin(false, Vec::new());
+                let mut random = 1u32;
+                let mut sound: Vec<f32> = Vec::new();
+                for part in parts {
+                    sound.extend(spoken(&voice, speaker, part));
+                    sound.extend(vec![0.0; RATE as usize * 2]);
+                }
+                sound.extend(vec![0.0; RATE as usize * 9]);
+                for chunk in sound.chunks(160) {
+                    let mut chunk: Vec<f32> = chunk
+                        .iter()
+                        .map(|s| {
+                            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            s * loud + (random as f32 / u32::MAX as f32 - 0.5) * 2.0 * noise
+                        })
+                        .collect();
+                    ears.turn_up(&mut chunk);
+                    if ears.turn.is_some() {
+                        std::thread::sleep(Duration::from_millis(1)); // ten times as fast as real
+                        ears.hear(&chunk, false);
+                    }
+                }
+                let heard = heard.lock().unwrap();
+                if loud > 0.04 {
+                    assert!(
+                        heard.len() == 1 && heard[0].contains("pineapple"),
+                        "{heard:?}"
+                    );
+                }
+                println!(
+                    "loud {loud}, noise {noise}, voice {speaker}: {} text(s) {heard:?}",
+                    heard.len()
+                );
+            }
+        }
+    }
+
+    /// They call Jack and go on without its name. A television in the background doesn't count.
+    /// Run with: cargo test knows_who_called -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn knows_who_called() {
+        let voice = crate::voice::Kokoro::load(0, None).unwrap();
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let to = heard.clone();
+        let switches = Arc::new(Switches::default());
+        let mut ears = Ears::new(switches.clone(), move |news| {
+            if !matches!(news, News::Level(_)) {
+                println!("    {news:?}");
+            }
+            if let News::Heard(words) = news {
+                to.lock().unwrap().push(words);
+            }
+        });
+        assert!(ears.load(true));
+        ears.read(&[0.0; 8_000]);
+        *switches.more_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(300));
+        let mut say = |words: &str, speaker: i32, loud: f32| {
+            let mut sound = spoken(&voice, speaker, words);
+            sound.extend(vec![0.0; RATE as usize * 7]);
+            for chunk in sound.chunks(160) {
+                let mut chunk: Vec<f32> = chunk.iter().map(|s| s * loud).collect();
+                std::thread::sleep(Duration::from_millis(1));
+                ears.turn_up(&mut chunk);
+                ears.hear(&chunk, true);
+            }
+            std::mem::take(&mut *heard.lock().unwrap())
+        };
+        let tv = "The weather tomorrow will be sunny in most places.";
+        assert!(say(tv, 26, 0.3).is_empty(), "nobody has called yet");
+        let call = say("Hey Jack, how do I add a title?", 16, 0.3);
+        println!("called: {call:?}");
+        assert!(call.len() == 1 && call[0].contains("title"));
+        let other = say(tv, 26, 0.06);
+        println!("television: {other:?}");
+        assert!(other.is_empty());
+        let more = say("And please make it blue.", 16, 0.25);
+        println!("went on: {more:?}");
+        assert!(more.len() == 1 && more[0].contains("blue"));
     }
 
     /// Four minutes without a single real pause. Run with: cargo test breathless -- --ignored --nocapture
@@ -879,7 +1255,7 @@ mod tests {
             ears.hear(chunk, false);
             slowest = slowest.max(began.elapsed());
         }
-        (0..90).for_each(|_| ears.hear(&[0.0; 1_600], false));
+        fall_silent(&mut ears);
         let heard = heard.lock().unwrap();
         let holes = heard.join(" ").to_lowercase().matches("hole").count();
         println!("{seconds} s without a pause: {} text(s), {holes} of 36 holes, never deaf for more than {slowest:?}", heard.len());
@@ -919,7 +1295,7 @@ mod tests {
             seconds += sound.len() as f32 / RATE as f32;
             sound.chunks(1_600).for_each(|c| ears.hear(c, false));
         }
-        (0..60).for_each(|_| ears.hear(&[0.0; 1_600], false));
+        fall_silent(&mut ears);
         let heard = heard.lock().unwrap();
         println!(
             "{seconds:.0} s of talking came out as {} text(s):\n{}",
@@ -1022,7 +1398,7 @@ mod tests {
         // In real time: without a pause, with a pause, and with a very quiet microphone.
         let all = |parts: &[&str], volume: f32| {
             let mut sound: Vec<f32> = parts.iter().flat_map(|p| spoken(&voice, 26, p)).collect();
-            sound.extend(vec![0.0; 45_000]);
+            sound.extend(vec![0.0; RATE as usize * 6]);
             sound.iter_mut().for_each(|s| *s *= volume);
             sound
         };
@@ -1055,6 +1431,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(100));
             }
             println!("{what}: {:?}", news.lock().unwrap());
+            assert_eq!(news.lock().unwrap().len(), 1);
         }
     }
 }

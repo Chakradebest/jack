@@ -430,6 +430,17 @@ fn heard(app: &AppHandle, news: ears::News) {
     };
 }
 
+/// For tests: someone starts or stops talking, without a microphone.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn pretend_talking(app: AppHandle, talks: bool) {
+    let state = match talks {
+        true => ears::State::Listening,
+        false => ears::State::Waiting,
+    };
+    heard(&app, ears::News::State(state));
+}
+
 #[tauri::command]
 fn ear_state(jack: State<'_, Jack>) -> ears::State {
     *jack.ear_state.lock().unwrap()
@@ -719,6 +730,12 @@ fn save_key(app: AppHandle, name: String, key: String) -> Reply<()> {
 #[tauri::command]
 fn has_key(name: String) -> bool {
     secrets::read(&name).is_some()
+}
+
+/// Can Jack speak like the recording the person added?
+#[tauri::command]
+fn own_voice() -> bool {
+    voice::has_own()
 }
 
 #[tauri::command]
@@ -1041,6 +1058,9 @@ pub fn run() {
             save_key,
             has_key,
             try_voice,
+            own_voice,
+            #[cfg(debug_assertions)]
+            pretend_talking,
             shape_bar,
             finish_talking,
             windows_to_look_at,

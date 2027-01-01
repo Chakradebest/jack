@@ -6,7 +6,7 @@ import { engine, on, type Ears, type Lesson, type Settings, type WindowInfo } fr
 import { drawIcon } from "./icon";
 import { jackColours, Pointer } from "./Pointer";
 import { wearTheme } from "./themes";
-import { together, understand, withoutName } from "./spoken";
+import { goesOn, together, understand, withoutName } from "./spoken";
 
 type Mode = "idle" | "ask" | "lesson";
 
@@ -92,7 +92,9 @@ export default function Bar() {
     if (meant.goal && live && now.current.lesson?.kind === "thinking") return begin(now.current.target, together(now.current.goal, meant.goal));
     // In the middle of a step it may be a question, a problem or a change. Jack works that out.
     if (meant.goal && live) return void engine.tellLesson({ add: meant.goal });
-    if (meant.goal) begin(await engine.currentApp().catch(() => null), meant.goal);
+    const answered = now.current.mode === "lesson" && now.current.lesson?.kind === "answer";
+    const wish = answered && goesOn(words) ? together(now.current.goal, meant.goal) : meant.goal;
+    if (wish) begin(await engine.currentApp().catch(() => null), wish);
   }
   // The listeners below are set up once, so they read the latest values from here.
   const now = useRef({ mode, lesson, goal, target, onHeard });
@@ -146,6 +148,7 @@ export default function Bar() {
       aria-label={canHear ? "Turn the microphone off" : "Turn the microphone on"}
       title={
         ears === "unavailable" ? "No microphone found, or the voice files are missing"
+        : ears === "waiting" && mode === "lesson" && lesson?.kind !== "paused" ? "Just talk, Jack is listening. Click to turn the microphone off"
         : ears === "waiting" ? "Waiting for “Hey Jack”. Click to turn the microphone off"
         : ears === "off" ? "The microphone is closed. Hold Ctrl+Alt+J to talk, or click to change it"
         : "Listening. Click to turn the microphone off"

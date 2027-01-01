@@ -238,7 +238,11 @@ pub async fn teach(mut s: Setup) -> Option<bool> {
     let result = tokio::select! {
         _ = newer.changed() => return None,
         _ = stop.changed() => Ok(None),
-        r = respond(&mut s) => r,
+        r = async {
+            let r = respond(&mut s).await;
+            let_them_finish(&s.app).await;
+            r
+        } => r,
     };
     let last = match result {
         Ok(Some(last)) => last,
@@ -250,15 +254,39 @@ pub async fn teach(mut s: Setup) -> Option<bool> {
     Some(reached)
 }
 
-fn tell(app: &AppHandle, news: Lesson) {
-    // While Jack is thinking or waiting for a start, people go on talking. That still counts.
-    let more = match &news {
-        Lesson::Thinking { .. } | Lesson::Plan { waiting: true, .. } => {
-            Some(Instant::now() + Duration::from_secs(60))
+/// Nobody likes being interrupted. Whatever Jack has to say waits until they have finished,
+/// and if they added something, this is where the newer wish takes over.
+async fn let_them_finish(app: &AppHandle) {
+    use crate::ears::State::{Listening, Understanding};
+    let talks = || {
+        let jack = app.state::<crate::Jack>();
+        let state = *jack.ear_state.lock().unwrap();
+        matches!(state, Listening | Understanding)
+    };
+    while talks() {
+        while talks() {
+            tokio::time::sleep(Duration::from_millis(40)).await;
         }
+        // The words still have to get here by way of the bar.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+}
+
+fn tell(app: &AppHandle, news: Lesson) {
+    // Once they have called Jack, it's a conversation: nobody has to say its name again as
+    // long as something of it is on the screen. The ears leave out everyone else.
+    let seconds = match &news {
+        Lesson::Thinking { .. } | Lesson::Plan { .. } | Lesson::Looking { .. } => Some(60),
+        Lesson::Step { .. } | Lesson::Check => Some(90),
+        Lesson::Answer { .. } | Lesson::Problem { .. } => Some(30),
+        Lesson::Done { .. } => Some(20),
+        Lesson::Paused | Lesson::Ended => Some(0),
         _ => None,
     };
-    *app.state::<crate::Jack>().ears.more_until.lock().unwrap() = more;
+    if let Some(seconds) = seconds {
+        let until = Instant::now() + Duration::from_secs(seconds);
+        *app.state::<crate::Jack>().ears.more_until.lock().unwrap() = Some(until);
+    }
     say_aloud(app, &news);
     show(app, news);
 }
@@ -560,6 +588,8 @@ async fn known_way(s: &mut Setup) -> Known {
         let Ok(Choice { task, same }) = choice else {
             return Known::Unsure;
         };
+        // It sometimes doubts its own right choice.
+        let same = same || known::says_the_same(&wish, &task);
         #[cfg(debug_assertions)]
         if std::env::var_os("JACK_PLANS").is_some() {
             println!("    \"{}\": {task}, same {same}", wish);
@@ -685,6 +715,7 @@ async fn take_in(s: &Setup, name: &str, mut project: Project) -> Project {
 async fn job(s: &mut Setup, mut project: Project) -> Result<Option<Lesson>, String> {
     let window = s.window.ok_or("There is no app to look at.")?;
     while project.parts.len() > 1 {
+        let_them_finish(&s.app).await;
         show_plan(s, &project, true);
         // Jack begins when they say so. Anything they add first becomes part of the plan.
         match s.nudges.recv().await {
@@ -1261,6 +1292,7 @@ async fn lesson(s: &mut Setup) -> Result<Option<Finish>, String> {
             part: s.part.clone(),
             window: screen::frame_of(window),
         };
+        let_them_finish(&s.app).await;
         tell(&s.app, picture_of(mark));
         // How exactly to do it comes a moment later, so the step itself never has to wait.
         let words = match s.length.as_str() {
@@ -1669,6 +1701,7 @@ async fn wait(
                     Some(r) if r.means == Meaning::Question && !r.reply.trim().is_empty() => {
                         on_show.explain(&s.app, r.reply.trim(), false, mark);
                     }
+                    Some(r) if r.means == Meaning::Aside => {}
                     Some(r) if r.means == Meaning::Done && on_show.step.is_some() => {
                         return Ok(After::Said(Nudge::Next));
                     }

@@ -43,6 +43,8 @@ export function SettingsPage(props: {
   const { settings: s, status, activity } = props.data;
   const { onChange } = props;
   const online = s.ai === "online";
+  const [own, setOwn] = useState(false);
+  useEffect(() => void engine.ownVoice().then(setOwn), []);
   const service = SERVICES.find(([, address]) => address === s.online_address);
   return (
     <main className="min-h-0 flex-1 overflow-y-auto">
@@ -125,9 +127,9 @@ export function SettingsPage(props: {
               </Note>
             </>
           ) : null}
-          <Pick label="Voice on this PC" name="voice" settings={s} onChange={onChange} options={VOICES} />
-          <Pick label="Mix with a second voice" name="voice_blend" settings={s} onChange={onChange} options={[["-1", "No, just one"], ...VOICES]} />
-          {s.voice_blend !== "-1" && <Slide label="How much of it" name="voice_blend_share" settings={s} onChange={onChange} min={0.1} max={0.9} step={0.05} percent />}
+          <Pick label="Voice on this PC" name="voice" settings={s} onChange={onChange} options={own ? [["28", "Your own voice"], ...VOICES] : VOICES} />
+          {s.voice !== "28" && <Pick label="Mix with a second voice" name="voice_blend" settings={s} onChange={onChange} options={[["-1", "No, just one"], ...VOICES]} />}
+          {s.voice !== "28" && s.voice_blend !== "-1" && <Slide label="How much of it" name="voice_blend_share" settings={s} onChange={onChange} min={0.1} max={0.9} step={0.05} percent />}
           <Slide label="Speed" name="voice_speed" settings={s} onChange={onChange} min={0.7} max={1.5} step={0.05} />
           <Slide label="Volume" name="voice_volume" settings={s} onChange={onChange} min={0} max={1} step={0.05} percent />
           <Row label="">

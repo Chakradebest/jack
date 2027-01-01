@@ -72,8 +72,9 @@ try {
     const second2 = await bar.run(`news.find(n=>n.kind==="step"&&n.step>1)?.say`);
     await bar.run(`news.length=0`);
     await emit("heard", "That was too fast.");
-    await bar.until(`news.some(n=>n.kind==="step")`, 15000);
-    const again = await bar.run(`news.find(n=>n.kind==="step")?.say`);
+    // The details of the step on the screen may still arrive first.
+    await bar.until(`news.some(n=>n.kind==="step"&&n.say===${JSON.stringify(step.say)})`, 15000);
+    const again = await bar.run(`news.filter(n=>n.kind==="step").at(-1)?.say`);
     check("“too fast” shows the step before again", again === step.say && second2 !== step.say, `${step.say} → ${second2} → ${again}`);
     await bar.invoke("stop_everything");
     await sleep(500);
@@ -87,7 +88,7 @@ try {
     const news = await bar.run(`news`), big = news.find((n) => n.waiting);
     const lines = big?.parts.join("\n") ?? "";
     console.log(`${STORY.length} letters, ${news.filter((n) => n.kind === "plan").length} looks at the plan on the way\n   heard: ${big?.heard.join(" · ")}\n   - ${big?.parts.join("\n   - ")}`);
-    check("nothing in a huge story gets lost", /28 mm/.test(lines) && /13 mm/.test(lines) && /9 mm deep/.test(lines) && /arrow/i.test(lines) && /groove/i.test(lines) && !/Round the top/.test(lines), news.at(-1)?.message ?? "");
+    check("nothing in a huge story gets lost", /28 mm/.test(lines) && /13 mm/.test(lines) && /9 mm deep/.test(lines) && /arrow/i.test(lines) && /groove/i.test(lines) && !/Round the top/.test(lines), big ? "" : JSON.stringify(news.slice(-3)));
     await bar.invoke("stop_everything");
     await sleep(500);
   });

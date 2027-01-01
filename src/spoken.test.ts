@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { together, understand } from "./spoken";
+import { goesOn, together, understand } from "./spoken";
 
 test.each([
   ["Done.", "next"], ["I did it!", "next"], ["I've done that", "next"], ["Okay, next.", "next"],
@@ -21,4 +21,11 @@ test("what is added keeps the wish", () => {
 
 test("outside a lesson everything is a goal", () => {
   expect(understand("Next", false)).toEqual({ goal: "Next" });
+});
+
+test("what starts with \"and\" belongs to the question before", () => {
+  expect(goesOn("And what about the other one?")).toBe(true);
+  expect(goesOn("Hey Jack, but it is black.")).toBe(true);
+  expect(goesOn("Android phones")).toBe(false);
+  expect(goesOn("Add a title")).toBe(false);
 });

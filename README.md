@@ -22,7 +22,7 @@ Jack looks at the screen the way you do. It needs no plugin or special support f
 - **Doesn't bluff.** If it can't find something for certain, it says so instead of pointing at a guess.
 - **Runs on your PC.** Thinking, hearing and speaking all work offline and free. Online AI and voices are optional and use your own key.
 - **Frees your graphics card** a minute after its last answer, or as soon as a game fills the screen (Windows).
-- **Speaks with feeling.** Gentle while explaining, excited when you succeed. Eight sound effects, and voices you can mix.
+- **Speaks with feeling.** Gentle while explaining, excited when you succeed. Eight sound effects, voices you can mix, and your own: see [Your own voice](docs/OWN_VOICE.md).
 - **Dictation.** Hold Ctrl+Alt+D and your words are typed into any app.
 - **Yours to style.** 20 characters, 77 themes with Liquid Glass, 22 app icons, any colour, and a name of your choice.
 

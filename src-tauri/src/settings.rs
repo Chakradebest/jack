@@ -52,7 +52,7 @@ const ALL: &[(&str, &str, Allowed)] = &[
     ),
     // Voice
     ("speak", "true", OneOf(YES_NO)),
-    ("voice", "3", Between(0.0, 27.0)),
+    ("voice", "3", Between(0.0, crate::voice::OWN as f32)),
     ("voice_speed", "1", Between(0.7, 1.5)),
     (
         "voice_mood",

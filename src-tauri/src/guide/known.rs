@@ -150,6 +150,54 @@ pub fn knows(app: &str, task: &str) -> bool {
     guide_to(app).is_some_and(|g| ways(g).any(|(name, _)| name == task))
 }
 
+/// Do they name the task nearly word for word? "I want to edit the shape of the cube" is "Edit the
+/// shape of an object", whatever the object is.
+pub fn says_the_same(wish: &str, task: &str) -> bool {
+    const EMPTY: [&str; 32] = [
+        "i",
+        "want",
+        "to",
+        "the",
+        "a",
+        "an",
+        "of",
+        "my",
+        "it",
+        "this",
+        "that",
+        "please",
+        "can",
+        "you",
+        "me",
+        "help",
+        "how",
+        "do",
+        "need",
+        "would",
+        "like",
+        "in",
+        "on",
+        "for",
+        "show",
+        "object",
+        "selected",
+        "something",
+        "is",
+        "its",
+        "let's",
+        "lets",
+    ];
+    let words = |t: &str| -> Vec<String> {
+        let t = t.to_lowercase();
+        let words = t.split(|c: char| !c.is_alphanumeric() && c != '\'');
+        let words = words.filter(|w| !w.is_empty() && !EMPTY.contains(w));
+        words.map(str::to_string).collect()
+    };
+    let (wish, task) = (words(wish), words(task));
+    // One word is too little to be sure, and much more means that they want more than this.
+    task.len() > 1 && wish.len() <= task.len() + 1 && task.iter().all(|w| wish.contains(w))
+}
+
 /// The way in a line that the model copied from the guide. `None` if it made the line up.
 pub fn quoted(guide: &'static str, line: &str) -> Option<&'static str> {
     let same = |(name, way): &(&str, &str)| line.contains(way) || line.trim() == *name;
@@ -165,6 +213,18 @@ mod tests {
         assert!(guide_to("Blender").unwrap().contains("Up is Z"));
         assert!(guide_to("AfterFX").unwrap().contains("Easy Ease"));
         assert!(guide_to("Notepad").is_none());
+    }
+
+    #[test]
+    fn a_task_named_in_their_own_words() {
+        let edit = "Edit the shape of an object";
+        assert!(says_the_same("i want to edit the shape of the cube", edit));
+        assert!(!says_the_same("change the colour of the cube", edit));
+        assert!(!says_the_same(
+            "edit the shape of the cube and paint it blue",
+            edit
+        ));
+        assert!(!says_the_same("why can't I delete this", "Delete"));
     }
 
     #[test]

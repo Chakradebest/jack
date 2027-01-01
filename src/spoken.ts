@@ -22,6 +22,11 @@ export function together(wish: string, more: string): string {
   return before ? `${before}. ${more.charAt(0).toUpperCase()}${more.slice(1)}` : more;
 }
 
+/** "And make it blue", said after an answer, is about what they asked before. */
+export function goesOn(words: string): boolean {
+  return /^(and|but|also|or|because|so|with|without|plus|i mean|like|what about|how about)\b/i.test(withoutName(words));
+}
+
 /** "Hey Jack, add a title" is about the title. */
 export function withoutName(words: string): string {
   return words.replace(/^\s*(hey|hi|ok|okay)[, ]+jack[,.!? ]*/i, "").trim();

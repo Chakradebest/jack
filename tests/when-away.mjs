@@ -11,5 +11,5 @@ for (const test of process.argv.slice(2)) {
   }
   const [file, ...rest] = test.split(" ");
   console.log(`== ${test}, ${new Date().toTimeString().slice(0, 5)}`);
-  console.log(spawnSync("node", [`tests/${file}`, ...rest], { encoding: "utf8", timeout: 345000 }).stdout.split("\n").filter((l) => /^(pass|FAIL|All|steps|[0-9]+ (failed|steps))|AI |→|\||Blender:|stops|\[[89]\/9/.test(l)).join("\n"));
+  console.log(spawnSync("node", [`tests/${file}`, ...rest], { encoding: "utf8", timeout: 345000 }).stdout.split("\n").filter((l) => /^(pass|FAIL|All|   heard|steps|[0-9]+ (failed|steps))|AI |same (true|false)|→|\||Blender:|stops|\[[89]\/9/.test(l)).join("\n"));
 }

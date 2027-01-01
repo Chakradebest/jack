@@ -92,6 +92,8 @@ export async function withJack(test) {
       jack[await page.run(`document.documentElement.dataset.window`)] = page;
     }
     console.log(`Windows ready after ${Date.now() - began} ms (test build)`);
+    // The room stays out of it: a voice in the background would steer the lesson.
+    await jack.bar.invoke("change_setting", { key: "microphone", value: "false" });
     await test(jack);
     const errors = Object.values(jack).flatMap((p) => p.errors);
     check("no errors in any window", !errors.length, errors.join(" | "));

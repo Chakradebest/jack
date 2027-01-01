@@ -751,6 +751,8 @@ pub enum Meaning {
     Change,
     /// Something else altogether.
     New,
+    /// Said to somebody else, or only to themselves.
+    Aside,
 }
 
 #[derive(Debug, Deserialize)]
@@ -773,14 +775,16 @@ pub async fn understand(
          - means: \"done\" if they say that it is done or worked. \"trouble\" if it didn't work, \
          something else happened, or they can't find or do it. \"question\" if they want something \
          explained. \"change\" if what they are making should be different or have something more. \
-         \"new\" only if they want to stop this and do something that has nothing to do with it.\n\
+         \"new\" only if they want to stop this and do something that has nothing to do with it. \
+         \"aside\" if it isn't meant for you: they talk to somebody else or to themselves, or it \
+         comes from a video.\n\
          - reply: for a question, the answer in at most 35 plain words, from what the picture shows \
          and what you are certain of. Otherwise empty."
     );
     let shape = serde_json::json!({
         "type": "object", "required": ["means", "reply"],
         "properties": {
-            "means": { "enum": ["done", "trouble", "question", "change", "new"] },
+            "means": { "enum": ["done", "trouble", "question", "change", "new", "aside"] },
             "reply": { "type": "string", "maxLength": 300 }
         }
     });

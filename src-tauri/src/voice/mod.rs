@@ -1,6 +1,7 @@
 //! Jack's speaking voice: Kokoro, running offline on this PC. If its files are
 //! missing, the plain voice built into the system is used instead.
 
+mod copied;
 mod effects;
 pub mod feeling;
 mod pronounce;
@@ -10,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub use copied::{is_there as has_own, Copied, OWN};
 pub use effects::NAMES as EFFECTS;
 use feeling::{Feeling, Manner};
 use pronounce::Pronouncer;
@@ -110,13 +112,13 @@ impl Voice {
         let player = Arc::new(Mutex::new(None));
         let (now, playing) = (turn.clone(), player.clone());
         std::thread::spawn(move || {
-            let mut kokoro = None;
+            let mut talker: Option<Option<Talker>> = None;
             let mut made_for = None;
             loop {
                 let (id, parts, choice) = match asked.recv_timeout(REST_AFTER) {
                     Ok(asked) => asked,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        kokoro = None;
+                        talker = None;
                         continue;
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -125,7 +127,7 @@ impl Voice {
                 let still_wanted = || now.load(Ordering::SeqCst) == id;
                 let mut free_at = Instant::now();
                 // Plays one piece as soon as the one before it has finished.
-                let mut play = |sound: Sound, length: Duration| {
+                let mut play = |sound: Sound, length: Duration, last: bool| {
                     while Instant::now() < free_at && still_wanted() {
                         std::thread::sleep(Duration::from_millis(15));
                     }
@@ -134,10 +136,13 @@ impl Voice {
                         // Jack shows every word on screen too, so a failure loses nothing.
                         *playing = Player::play(&sound, choice.volume);
                         free_at = Instant::now() + length;
-                        *ending.lock().unwrap() = Some(free_at);
+                        // The next piece may take a moment. Jack mustn't take it for the person.
+                        let more = Duration::from_secs(if last { 0 } else { 6 });
+                        *ending.lock().unwrap() = Some(free_at + more);
                     }
                 };
-                for (text, feeling) in &parts {
+                for (part, (text, feeling)) in parts.iter().enumerate() {
+                    let last_part = part + 1 == parts.len();
                     let feeling = feels(*feeling);
                     if let Some(online) = &choice.online {
                         if let Some(Sound::Samples(mut samples, rate)) =
@@ -150,6 +155,7 @@ impl Voice {
                             play(
                                 Sound::Samples(samples, (rate as f32 * choice.pitch) as u32),
                                 length,
+                                last_part,
                             );
                             continue;
                         }
@@ -159,11 +165,14 @@ impl Voice {
                         choice.speaker,
                         choice.blend.map(|(b, s)| (b, (s * 100.0) as i32)),
                     );
-                    if kokoro.is_none()
+                    let changed =
+                        made_for.is_some_and(|(s, _)| (s == OWN) != (choice.speaker == OWN));
+                    if talker.is_none()
+                        || changed
                         || choice.blend.is_some() && made_for != Some(wanted)
                         || choice.blend.is_none() && made_for.is_some_and(|(_, b)| b.is_some())
                     {
-                        kokoro = Some(Kokoro::load(choice.speaker, choice.blend));
+                        talker = Some(Talker::load(choice.speaker, choice.blend));
                         made_for = Some(wanted);
                     }
                     // Sentence by sentence, so the first words come quickly.
@@ -172,19 +181,23 @@ impl Voice {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                         .collect();
+                    let sentences = match &talker {
+                        Some(Some(Talker::Copied(_))) => copied::with_short_ones_joined(&sentences),
+                        _ => sentences.iter().map(|s| s.to_string()).collect(),
+                    };
                     for (place, sentence) in sentences.iter().enumerate() {
                         if !still_wanted() {
                             break;
                         }
                         let manner = feeling.manner(place, place + 1 == sentences.len());
                         let made = synthesize(
-                            kokoro.as_ref().and_then(Option::as_ref),
+                            talker.as_ref().and_then(Option::as_ref),
                             &feeling.punctuate(sentence),
                             &choice,
                             &manner,
                         );
                         let Some((sound, length)) = made else { break };
-                        play(sound, length);
+                        play(sound, length, last_part && place + 1 == sentences.len());
                     }
                 }
             }
@@ -212,6 +225,24 @@ impl Voice {
         if let Some(player) = self.player.lock().unwrap().take() {
             player.stop();
         }
+    }
+}
+
+/// Who speaks on this PC.
+pub enum Talker {
+    Kokoro(Kokoro),
+    Copied(Copied),
+}
+
+impl Talker {
+    /// The person's own voice if they chose it and its files are there. Otherwise Kokoro.
+    fn load(speaker: i32, blend: Option<(i32, f32)>) -> Option<Self> {
+        if speaker == OWN {
+            if let Some(copied) = Copied::load() {
+                return Some(Self::Copied(copied));
+            }
+        }
+        Kokoro::load(speaker, blend).map(Self::Kokoro)
     }
 }
 
@@ -259,19 +290,31 @@ pub enum Sound {
 }
 
 fn synthesize(
-    kokoro: Option<&Kokoro>,
+    talker: Option<&Talker>,
     text: &str,
     choice: &Choice,
     manner: &Manner,
 ) -> Option<(Sound, Duration)> {
     // Playing faster raises the voice, so to change only its height it is spoken slower first.
-    let height = choice.pitch * manner.pitch;
-    let made =
-        kokoro.and_then(|k| k.speak(text, choice.speaker, choice.speed * manner.speed / height));
-    let Some(audio) = made else {
+    let (made, height) = match talker {
+        // It already speaks with feeling, and bending its height would only blur it.
+        Some(Talker::Copied(c)) => (c.speak(text, choice.speed / choice.pitch), choice.pitch),
+        Some(Talker::Kokoro(k)) => {
+            let height = choice.pitch * manner.pitch;
+            let speaker = if choice.speaker == OWN {
+                3
+            } else {
+                choice.speaker
+            };
+            let made = k.speak(text, speaker, choice.speed * manner.speed / height);
+            let made = made.map(|a| (a.samples().to_vec(), a.sample_rate() as u32));
+            (made, height)
+        }
+        None => (None, 1.0),
+    };
+    let Some((mut samples, rate)) = made else {
         return platform::system_voice(text);
     };
-    let (mut samples, rate) = (audio.samples().to_vec(), audio.sample_rate() as u32);
     let length = samples.len() as f32 / (rate as f32 * height) + manner.pause;
     effects::apply(&choice.effect, &mut samples, rate);
     Some((
@@ -383,7 +426,7 @@ fn mix(voices: &Path, first: i32, second: i32, share: f32) -> Option<PathBuf> {
 /// One sentence exactly as Jack would play it.
 #[cfg(test)]
 pub fn effects_for_test(
-    voice: &Kokoro,
+    voice: &Talker,
     text: &str,
     feeling: Feeling,
     effect: &str,

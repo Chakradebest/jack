@@ -86,6 +86,8 @@ export const engine = {
   saveKey: (name: KeyName, key: string) => invoke<void>("save_key", { name, key }),
   hasKey: (name: KeyName) => invoke<boolean>("has_key", { name }),
   tryVoice: () => invoke<void>("try_voice"),
+  /** Has the person added a recording for Jack to speak like? */
+  ownVoice: () => invoke<boolean>("own_voice"),
   currentApp: () => invoke<WindowInfo | null>("current_app"),
   ask: (window: number | null, goal: string) => invoke<void>("ask_jack", { window, goal }),
   tellLesson: (nudge: "next" | "wrong" | "pause" | "end" | "back" | { add: string }) => invoke<void>("tell_lesson", { nudge }),
